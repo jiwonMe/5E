@@ -45,19 +45,7 @@ export function applyFrame(exam, key, forms) {
   const f = frameOf(exam, forms), g = exam.goal || {};
   exam.goal = { subject: g.subject || '', range: g.range || [], ...f.def, diff: g.diff || false, edited: false };
 }
-const GOAL_NUM = { nObj: [0, 200], nEssay: [0, 200], total: [0, 1000], time: [0, 600] };
-// 시험지 자료 검사(exams.js validateExams가 부른다).
-export function validFrame(e) {
-  if (e.frame !== undefined && !['basic', 'kice', 'sheet', 'form'].includes(e.frame)) return false;
-  if (e.goal === undefined) return true;
-  const g = e.goal;
-  if (!g || typeof g !== 'object' || Array.isArray(g)) return false;
-  if (g.subject !== undefined && !(typeof g.subject === 'string' && g.subject.length <= 40)) return false;
-  if (g.range !== undefined && !(Array.isArray(g.range) && g.range.length <= 40 && g.range.every(v => typeof v === 'string' && v.length <= 80))) return false;
-  for (const [k, [lo, hi]] of Object.entries(GOAL_NUM)) if (g[k] !== undefined && g[k] !== null && !(Number.isInteger(g[k]) && g[k] >= lo && g[k] <= hi)) return false;
-  for (const k of ['points', 'diff', 'rule', 'edited']) if (g[k] !== undefined && typeof g[k] !== 'boolean') return false;
-  return true;
-}
+export { validFrame } from './generated/exams.js';
 
 // 틀 그림(210 × 297 mm 좌표). 문항 자리는 파란 점선.
 export function frameSvg(f, { place = true } = {}) {

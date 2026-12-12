@@ -877,13 +877,6 @@ button:active:not(:disabled):not([aria-busy=true]):not(.pane-rail),.lp-pdf:activ
   .top .top-cell #toggle-nav:hover{background:var(--ds-hover)!important;color:var(--ds-ink)}
   .top .top-cell #toggle-nav .ico{width:17px;height:17px}
   .top .top-cell #toggle-nav[aria-pressed="false"]{background:var(--ds-selected)!important;color:var(--ds-selected-ink,var(--ds-ink))}
-  .shell-body.nav-off>.side{display:flex!important;width:44px;padding:44px 4px 8px;align-items:center}
-  .shell-body.nav-off>.side .side-item>span,.shell-body.nav-off>.side .side-item>b,.shell-body.nav-off>.side kbd,.shell-body.nav-off>.side .side-label{font-size:0}
-  .shell-body.nav-off>.side .side-label{height:1px;margin:6px 6px;background:var(--ds-line);padding:0;overflow:hidden}
-  .shell-body.nav-off>.side .side-label:first-child{display:none}
-  .shell-body.nav-off>.side .side-add{display:none}
-  .shell-body.nav-off>.side button{justify-content:center;padding:0;width:34px;font-size:0;gap:0}
-  .shell-body.nav-off>.side button>:not(svg):not(.ico){display:none}
 }
 .top .brand:focus:not(:focus-visible),.top-icon:focus:not(:focus-visible){outline:none}
 

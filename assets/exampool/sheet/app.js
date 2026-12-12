@@ -1,6 +1,7 @@
+import {renderNav, createSheetStatus, createSheetStorage, createSheetEditor, createSheetTransfer, renderImportPreview} from './generated/sheet.js';
 import {FORMAT,WORKFLOWS,TYPES,PRESETS,STYLES,KINDS,targetDisplay,uid,clone,copyTree,block,newQuestion,applyPreset,parentOptions,tableCovered,cellValue,mergeCells,migrate,fromLegacy,validate,STORE_LIMIT_MB,duplicateQuestion,isBlankQuestion} from './model.js';
 import {workflowOf,questionTitle,questionSubtitle,TITLES,previewHtml,columnPreview} from './views.js';
-import {renderNav,renderExams,renderExam,setFrameNames,isBlank} from './pool-views.js';
+import {renderExams,renderExam,setFrameNames,isBlank} from './pool-views.js';
 import {applyFrame,goalOf,frameOf,frameKey,openRegister,openNewExam,openFramePicker} from './exam-flow.js';
 import {placeState,checkMarkup} from './exam-place.js';
 import {examPlan} from './exam-layout.js';
@@ -34,7 +35,7 @@ import {renderParts,applyPartChange,movePart} from './parts-view.js';
 import {loadStandards} from './standards-data.js';
 import {findById,migrateForms,migrateStandards} from './builtin-ids.js';
 import {fillCsatFormHead} from './csat-form-head.js';
-let grid=null,future=[];
+let grid=null;
 let handoffRequest=null;
 import {createPdfRuntimeLoader} from '../../../js/pdf-library/runtime-loader.js?v=1.7.0-four-session-integration';
 import {recordPaneListeners,initPaneDetach} from './pane-detach.js?v=1105';
@@ -54,132 +55,65 @@ if(embedded)$('[data-change-summary]').hidden=true;
 // 공개 프리뷰(/preview/…)는 정식 사이트와 같은 원점이라 저장소 이름에 '5e.preview:'를 붙여 분리한다(js/preview-storage.js channelStore와 같은 규칙).
 // 루트(로컬 실행)는 지금까지 쓰던 이름 그대로 — 사용자가 로컬에 만든 문항이 그대로 보인다.
 const CHANNEL=/^\/preview(?:\/|$)/.test(location.pathname)?'5e.preview:':'';
-let database=null,revision=0,saveQueue=Promise.resolve(),saveStamp=0,saveBlocked=false,history=[],editKey='',cellNode=null,pending=null,imageTarget=null,selection=null,activeTab='composition',sourceTab='standards',sourceTarget='question',doc=null,page=1,sourceSeq=0,selectedStandard=null;
+let cellNode=null,pending=null,imageTarget=null,selection=null,activeTab='composition',sourceTab='standards',sourceTarget='question',doc=null,page=1,sourceSeq=0,selectedStandard=null;
 let data={format:FORMAT,questions:[],documents:[],exams:[],ideas:[],trash:{questions:[],exams:[]}},current=null,standards=null;
-// 아래 상태 막대. 빨간 글(오류)은 6초 뒤 지운다 — 그 사이 다른 문장이 오면 그 문장을 둔다.
-let statusTimer=0;
-// 오래 걸리는 일의 진행 표시: '…'로 끝나는 진행 문장(자동 저장 「저장 중…」 제외)이 오면 방금 누른 단추를
-// 폭 그대로 고리로 바꾸고 상태 막대 앞에도 고리를 단다. 끝·실패 문장이 오면(또는 1분 뒤) 원래대로 돌린다.
-let pressed=null,pressedAt=0,busyButton=null,busyTimer=0;
-for(const type of ['pointerdown','keydown'])document.addEventListener(type,e=>{if(type==='keydown'&&e.key!=='Enter'&&e.key!==' ')return;const b=e.target.closest?.('button,label[for]');if(b){pressed=b;pressedAt=performance.now();}},true);
-function releaseBusy(){clearTimeout(busyTimer);if(!busyButton)return;const b=busyButton;busyButton=null;if(b.dataset.busyLabel!==undefined){b.innerHTML=b.dataset.busyLabel;delete b.dataset.busyLabel;}b.removeAttribute('aria-busy');b.style.minWidth='';}
-function markBusy(message){
-  const busy=/…$/.test(message)&&message!=='저장 중…';$('#status').dataset.busy=String(busy);
-  if(!busy){releaseBusy();return;}
-  const b=pressed&&performance.now()-pressedAt<1500&&pressed.isConnected?pressed:null;
-  if(!b||b===busyButton||b.hasAttribute('aria-busy'))return;
-  releaseBusy();busyButton=b;b.style.minWidth=b.offsetWidth+'px';b.dataset.busyLabel=b.innerHTML;b.setAttribute('aria-busy','true');b.innerHTML=busyHtml(message.replace(/…$/,''));
-  busyTimer=setTimeout(releaseBusy,60000);}
-// 끝·실패 알림 카드(오른쪽 아래, 5E 「AI 완료」 알림과 같은 자리·모양): 진행 표시가 끝났을 때와 오류일 때 띄운다.
-// 끝은 4초, 실패는 7초 뒤 사라진다. 카드는 누르기를 막지 않는다(밑의 단추를 그대로 누를 수 있게). 아래 상태 줄 문장은 그대로 남긴다.
-let noticeTimer=0;
-function notice(message,error=false){
-  let n=document.getElementById('ep-notice');
-  if(!n){n=document.createElement('div');n.id='ep-notice';n.setAttribute('role','status');n.setAttribute('aria-live','polite');n.innerHTML='<i aria-hidden="true"></i><p></p>';document.body.append(n);}
-  clearTimeout(noticeTimer);n.dataset.error=String(error);n.querySelector('i').textContent=error?'!':'✓';n.querySelector('p').textContent=message;n.hidden=false;n.classList.remove('in');void n.offsetWidth;n.classList.add('in');
-  noticeTimer=setTimeout(()=>{n.hidden=true;},error?7000:4000);}
-let lastProgress=false;
-// 11-20(MISC172): 아래 상태 줄은 사용자 동작 안내(예: 「그림을 비웠습니다」)와 자동 저장 안내(「저장 중…」「저장됨 · 시각」)가 한 자리를 같이 쓴다.
-// 동작 안내는 mutate→remember가 「저장 중…」을 띄운 바로 뒤에 나오지만, 0.3초 뒤 저장이 끝나며 「저장됨」(그리고 다시 그리기가 부른 저장의 「저장 중…」)이
-// 같은 자리를 덮어 읽기 전에 사라졌다. 이제 동작 안내는 2.5초 동안 붙들고, 그 사이 온 자동 저장 안내는 맨 마지막 것만 붙들기가 끝난 뒤 보인다.
-// 다른 동작 안내·오류는 붙들기와 상관없이 바로 바꾼다. 저절로 나오는 안내(background)는 자동 저장 안내처럼 기다린다.
-const STATUS_HOLD_MS=2500,isSaveStatus=m=>m==='저장 중…'||/^저장됨 · /.test(m);
-// background: 사용자가 누른 일이 아닌 저절로 나오는 안내(예: 조판 창을 다시 그림). 붙들기 중이면 자동 저장 안내처럼 기다렸다가 보인다
-// (자동 저장 안내보다 먼저 — 붙들기가 끝나면 그 안내가 이어서 2.5초 붙들린다).
-let statusHeld='',statusHeldUntil=0,statusHoldTimer=0,statusDeferred=null;
-function status(message,error=false,opts={}){
-  const save=isSaveStatus(message);
-  if(!error&&(save||opts.background)&&statusHeld&&performance.now()<statusHeldUntil&&$('#status').textContent===statusHeld&&$('#status').dataset.error!=='true'){
-    if(!(save&&statusDeferred&&!isSaveStatus(statusDeferred.message)))statusDeferred={message,opts};
-    clearTimeout(statusHoldTimer);
-    statusHoldTimer=setTimeout(()=>{const d=statusDeferred,held=statusHeld;statusDeferred=null;statusHeld='';if(d&&$('#status').textContent===held&&$('#status').dataset.error!=='true')status(d.message,false,d.opts);},Math.max(0,statusHeldUntil-performance.now())+20);
-    return;}
-  if(!save){clearTimeout(statusHoldTimer);statusDeferred=null;statusHeld=message&&!error?message:'';statusHeldUntil=statusHeld?performance.now()+STATUS_HOLD_MS:0;}
-  showStatus(message,error,opts);}
-function showStatus(message,error=false,{keep=false}={}){clearTimeout(statusTimer);const progress=/…$/.test(message)&&message!=='저장 중…',finishing=lastProgress&&!progress&&!/^저장됨/.test(message);lastProgress=progress;$('#status').textContent=message;$('#status').dataset.error=String(error);markBusy(error?'':message);
-  if(error||finishing)notice(message,error);
-  if(error&&!keep)statusTimer=setTimeout(()=>{if($('#status').textContent!==message)return;$('#status').textContent='';$('#status').dataset.error='false';},6000);}
+const {status, notice} = createSheetStatus($('#status'));
 // 자료 열람 상태 문장: 라이브러리 칸에 붙어 있을 때는 칸 안 줄 대신 아래 상태 막대로 보낸다(오류는 빨간 글).
 function sourceSay(message,error=false){$('#source-status').textContent=message;if($('#sources').classList.contains('docked'))status(message,error);}
-function checkpoint(key=''){future=[];if(key&&editKey===key)return;history.push(copyTree(data));if(history.length>10)history.shift();editKey=key;$('#undo').disabled=false;$('#redo').disabled=true;}
-// validated: 방금 validate(data)를 통과한 경우(mutate·불러오기) 다시 검사하지 않는다(문항이 많으면 입력마다 수십 ms).
-function remember({validated=false}={}){
-  if(!validated)try{validate(data);}catch(e){status(e.message,true);return;}
-  // 저장은 입력이 멈춘 뒤 0.3초에 한 번(클릭·입력하는 순간 문항 전체를 저장소에 쓰느라 화면이 멈추지 않게). 창을 닫으면 바로 저장.
-  if($('#status').dataset.error!=='true')status('저장 중…');clearTimeout(saveTimer);saveTimer=setTimeout(flushSave,300);}// 빨간 오류 안내는 저장 안내가 덮지 않는다
-// 창을 닫거나 새로고침하면 보통 저장(IndexedDB)은 끝나지 못해 닫기 직전 0.3초의 입력이 사라졌다(M14, 크롬·사파리 모두 재현.
-// 닫는 순간 연 IndexedDB 쓰기도 커밋되지 않는다). 닫을 때는 바로 써지는 localStorage에 아직 저장 안 된 문항만 남기고,
-// 다음에 열 때 그 사이 다른 창이 저장하지 않았으면(판 번호가 그대로면) 이어 받는다. 4 MB를 넘으면(그림이 큰 문항) 남기지 않는다.
-const UNLOAD_KEY=CHANNEL+'5e-exampool-unload';let dirtyIds=new Set(),dirtyAll=false;
-function markDirty(only){if(only)dirtyIds.add(only.id);else dirtyAll=true;}
-// 11-11: 설치판은 저장소(IndexedDB)에 더해 ~/Documents/5E/출제/자동 저장/최근.json 에도 쓴다(2초 모아서, 10분마다 백업 한 벌).
-// 앱 저장소가 지워지거나 깨져도 다음에 열 때 이 파일에서 되살린다.
-// 11-11 사용자: 아무것도 적지 않은 문항 카드는 저장하지 않는다. 시험지에 담긴 것과 지금 쓰고 있는 카드는 남긴다(쓰다 만 카드가 사라지지 않게).
-function persistable(value){const used=new Set(value.exams.flatMap(e=>e.items));const keep=value.questions.filter(q=>!isBlank(q)||used.has(q.id)||q.id===current?.id);
-  return keep.length===value.questions.length?value:{...value,questions:keep};}
-let fileTimer=0;
-function writeFileSave(){fileTimer=0;const files=desktopFiles();if(!files||demo||!data)return;
-  try{const text=JSON.stringify({...persistable(data),_revision:revision,_savedAt:new Date().toISOString()});void files.autosave(text).catch(e=>console.warn('[5E_exam] 파일 자동 저장 실패',e));}catch(e){console.warn('[5E_exam] 파일 자동 저장 실패',e);}}
-function queueFileSave(){if(!desktopFiles()||demo)return;clearTimeout(fileTimer);fileTimer=setTimeout(writeFileSave,2000);}
-window.addEventListener('pagehide',()=>{if(fileTimer){clearTimeout(fileTimer);writeFileSave();}});
-let saveTimer=0;window.addEventListener('pagehide',()=>{if(!saveTimer)return;clearTimeout(saveTimer);
-  if(!saveBlocked&&!demo)try{const json=JSON.stringify({base:revision,at:Date.now(),...(dirtyAll?{all:data}:{questions:data.questions.filter(q=>dirtyIds.has(q.id))})});
-    if(json.length<4e6)localStorage.setItem(UNLOAD_KEY,json);}catch{}
-  flushSave({now:true});});
-function flushSave({now=false}={}){saveTimer=0;
-  const stamp=++saveStamp,run=()=>new Promise((resolve,reject)=>{
-    if(stamp!==saveStamp){resolve();return;}
-    if(!database||saveBlocked){reject(Error('자동 저장을 사용할 수 없습니다. 엑셀로 내려받아 보관하세요.'));return;}
-    // 다른 창 저장 확인은 작은 판 번호('rev')만 읽는다(예전엔 저장마다 문항 전체(그림 포함 수십 MB)를 읽어 풀었다). 'rev'가 없는 예전 저장은 문항에서 읽는다.
-    // 넣을 때 복제하지 않고 지금 데이터를 바로 넣는다(put이 그 자리에서 복사한다).
-    const tx=database.transaction('state','readwrite'),store=tx.objectStore('state'),r=store.get('rev');let failure;
-    const write=stored=>{const saved=persistable(data);if((stored||0)!==revision){failure=Error('다른 창에서 수정했습니다. 이 창의 입력은 엑셀로 내려받아 보관하고 다시 열어주세요.');saveBlocked=true;tx.abort();return;}store.put({...saved,_revision:revision+1},'draft');store.put(revision+1,'rev');};
-    r.onsuccess=()=>{if(r.result!==undefined){write(r.result);return;}const d=store.get('draft');d.onsuccess=()=>write(d.result?._revision);};
-    tx.oncomplete=()=>{revision++;if(stamp===saveStamp&&!saveTimer){dirtyIds.clear();dirtyAll=false;}resolve();};tx.onerror=tx.onabort=()=>reject(failure||tx.error||Error('저장 공간이 부족합니다. 엑셀로 내려받아 보관하세요.'));
-  });
-  if(now){const direct=run();saveQueue=saveQueue.then(()=>direct,()=>direct);}else saveQueue=saveQueue.catch(()=>{}).then(run);
-  void saveQueue.then(()=>{queueFileSave();if(stamp===saveStamp&&$('#status').dataset.error!=='true')status('저장됨 · '+new Date().toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit'}));}).catch(e=>status(e.message,true));
-}
-// 11-15(사용자 승인 4): 시험 종료한 시험지 화면에서는 고치기(순서·빼기·틀·여백 등)를 막는다 — 상태 바꾸기·복제·내보내기만(allowLocked로 감싼 것).
-let allowLocked=false;const withLocked=fn=>{allowLocked=true;try{return fn();}finally{allowLocked=false;}};
-function mutate(fn,{render=true,key='',record=true}={}){
-  {const le=view.name==='exam'&&view.examId?examById(data,view.examId):null;if(le&&le.status==='ended'&&!allowLocked&&render!==false){/* 조판 자동 저장 같은 안 보이는 저장(render:false)은 막지 않는다 */status(`「${le.title}」은(는) 시험이 끝난 시험지라 고칠 수 없습니다 — 위 띠에서 「출제 중으로 되돌리기」나 「시험지 복제」를 누르세요.`,true);return false;}}
-  const only=key.startsWith('card:')?current:null;// 카드 입력은 그 문항만 바뀐다 → 그 문항만 검사
-  const selectedId=current?.id,historyBefore=history.slice(),added=record!==false&&(!key||editKey!==key),before=added?null:only&&data.questions.includes(only)?{i:data.questions.indexOf(only),q:clone(only)}:copyTree(data),redoBefore=future;try{if(record!==false)checkpoint(key);/* record:false = 되돌리기 기록을 남기지 않는 저장(조판 자동 저장, 사용자 12-01) */const completed=completeKeys(only&&data.questions.includes(only)?only:null);fn();{const touched=only&&data.questions.includes(only)?only:current&&data.questions.includes(current)?current:null;if(touched)touched.updatedAt=new Date().toISOString();}/* 11-11: 고친 날짜(정렬용) */markDirty(only&&data.questions.includes(only)?only:null);demoteEdited(completed);validate(data,{only:only&&data.questions.includes(only)?only:null});if(render)renderAll();else queueSync();remember({validated:true});queueAuthoringSync();return true;}catch(e){const rollback=added?history.pop():before;if(rollback?.q){data.questions[rollback.i]=rollback.q;current=data.questions.find(q=>q.id===selectedId)||data.questions[0]||null;}else if(rollback){data=rollback;current=data.questions.find(q=>q.id===selectedId)||data.questions[0]||null;}future=redoBefore;history=historyBefore;$('#undo').disabled=!history.length;$('#redo').disabled=!future.length;editKey='';if(render)renderAll();status(e.message,true);return false;}}
+const storage = createSheetStorage({
+  channel: CHANNEL, demo, desktop: desktopFiles(), examples: new URL('./examples.json', import.meta.url),
+  async readLegacyPool() {
+    const {listQuestions, listResources} = await import('../../../js/exampool-store.js?v=1.7.0-four-session-integration');
+    const questions = await listQuestions(), docs = await listResources();
+    if (!questions.length) return;
+    return {format: FORMAT, questions: questions.map(fromLegacy), documents: docs.map(d => ({
+      id: d.id, name: d.title, kind: d.kind === '교과서' ? 'textbooks' : 'references',
+      mime: d.mime, data: 'data:' + d.mime + ';base64,' + d.base64, pages: d.pages,
+    }))};
+  },
+}, {
+  format: FORMAT, validate, migrate, isBlank, migrateForms, migrateStandards, validateStandard,
+}, {
+  data: () => data, currentId: () => current?.id,
+  saving() { if ($('#status').dataset.error !== 'true') status('저장 중…'); },
+  saved() { if ($('#status').dataset.error !== 'true') status('저장됨 · ' + new Date().toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit'})); },
+  failed: error => status(error.message, true),
+});
+const {remember, markDirty} = storage;
+window.addEventListener('pagehide', storage.pagehide);
+const editor = createSheetEditor({
+  read: () => data, selected: () => current,
+  replace(next, id) {
+    data = next;
+    current = data.questions.find(q => q.id === id) || data.questions[0] || null;
+  },
+  activeExam: () => view.name === 'exam' && view.examId ? examById(data, view.examId) : null,
+  copy: copyTree, clone, validate, now: () => new Date().toISOString(),
+  markDirty, remember, render: renderAll, sync: queueSync, syncAuthoring: queueAuthoringSync,
+  buttons(undo, redo) { $('#undo').disabled = !undo; $('#redo').disabled = !redo; },
+  failed: message => status(message, true),
+  demoted: count => setTimeout(() => status(`완성한 문항 ${count}개의 내용이 바뀌어 점검할 문항으로 옮겼습니다.`), 0),
+});
+const {mutate, withLocked} = editor;
 let typesetStandards=[],typesetForms=[];
-// 시험지 양식(학교 양식 파일 그대로): {id,name,fileName,encrypted,bytes,structure,standardId,createdAt}. 같은 state 저장소 'typesetForms' 칸.
-async function saveTypesetForms(list){typesetForms=list;await new Promise((resolve,reject)=>{const t=database.transaction('state','readwrite');t.objectStore('state').put(typesetForms,'typesetForms');t.oncomplete=resolve;t.onerror=()=>reject(t.error);});return typesetForms;}
-// 조판 기준 저장(성취기준 standards와 다른 것): 수능 틀은 내장이라 저장하지 않는다.
-async function saveTypesetStandards(list){typesetStandards=list.filter(s=>s.id!=='kice').map(s=>{validateStandard(s);return s;});
-  await new Promise((resolve,reject)=>{const t=database.transaction('state','readwrite');t.objectStore('state').put(typesetStandards,'typesetStandards');t.oncomplete=resolve;t.onerror=()=>reject(t.error);});return typesetStandards;}
+async function saveTypesetForms(list) {
+  typesetForms = await storage.saveForms(list);
+  return typesetForms;
+}
+async function saveTypesetStandards(list) {
+  typesetStandards = await storage.saveStandards(list);
+  return typesetStandards;
+}
 async function boot(){try{
-  database=await new Promise((resolve,reject)=>{const r=indexedDB.open(CHANNEL+(demo?'5e-exampool-structure-demo':'5e-exampool-structure'),2);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('state'))r.result.createObjectStore('state');if(!r.result.objectStoreNames.contains('backups'))r.result.createObjectStore('backups');};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error('다른 문항 창을 닫고 다시 열어주세요.'));});
-  // 조판 기준 목록(10-22): 새 저장소를 만들면 DB 판을 올려야 하고 열린 다른 창이 막히므로, 같은 state 저장소의 'typesetStandards' 칸에 둔다.
-  try{typesetStandards=(await new Promise((resolve,reject)=>{const r=database.transaction('state').objectStore('state').get('typesetStandards');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);})||[]).filter(s=>{try{return validateStandard(s);}catch{return false;}});typesetStandards=migrateStandards(typesetStandards);}catch{typesetStandards=[];}
-  // 저장소 계속 보관 요청(10-22): 브라우저가 오래 안 쓴 사이트 자료(문항·양식)를 지우지 않게. 거절돼도 그대로 쓴다.
-  try{navigator.storage?.persist?.().catch(()=>{});}catch{}
-  try{typesetForms=(await new Promise((resolve,reject)=>{const r=database.transaction('state').objectStore('state').get('typesetForms');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);})||[]).filter(f=>f&&f.id&&f.bytes);typesetForms=migrateForms(typesetForms);}catch{typesetForms=[];}
-  let raw=await new Promise((resolve,reject)=>{const r=database.transaction('state').objectStore('state').get('draft');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);}),copied=false;
-  if(!raw&&!demo){
-    const available=await indexedDB.databases?.()||[];
-    if(available.some(d=>d.name===CHANNEL+'5e-exampool-sheet-concept')){const oldDB=await new Promise((resolve,reject)=>{const r=indexedDB.open(CHANNEL+'5e-exampool-sheet-concept');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});try{raw=await new Promise((resolve,reject)=>{const r=oldDB.transaction('state').objectStore('state').get('draft');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});copied=!!raw;}finally{oldDB.close();}}
-    if(!raw&&available.some(d=>d.name===CHANNEL+'5e-exampool')){const {listQuestions,listResources}=await import('../../../js/exampool-store.js?v=1.7.0-four-session-integration'),qs=await listQuestions(),docs=await listResources();if(qs.length){raw={format:FORMAT,questions:qs.map(fromLegacy),documents:docs.map(d=>({id:d.id,name:d.title,kind:d.kind==='교과서'?'textbooks':'references',mime:d.mime,data:`data:${d.mime};base64,${d.base64}`,pages:d.pages}))};copied=true;}}
-  }
-  // 11-11: 설치판 파일 자동 저장에서 되살리기 — 앱 저장소가 비었거나 파일이 더 새것(판 번호가 큼)이면 파일을 쓴다.
-  let fromFile=false,storedRev=0;
-  if(!demo&&desktopFiles()){try{storedRev=await new Promise((resolve,reject)=>{const r=database.transaction('state').objectStore('state').get('rev');r.onsuccess=()=>resolve(r.result||0);r.onerror=()=>reject(r.error);});
-    const {text}=await desktopFiles().readLatest();if(text){const saved=JSON.parse(text);if(saved?.format&&Array.isArray(saved.questions)&&(!raw||(saved._revision||0)>(raw._revision||0))){raw=saved;copied=false;fromFile=true;}}}catch(e){console.warn('[5E_exam] 파일 자동 저장을 읽지 못했습니다',e);}}
-  // 닫기 직전에 남긴 내용(M14). 그 뒤로 저장된 적이 없을 때만(판 번호가 같을 때만) 이어 받는다.
-  let resumed=false;if(!demo){let unload=null;try{unload=JSON.parse(localStorage.getItem(UNLOAD_KEY)||'null');localStorage.removeItem(UNLOAD_KEY);}catch{}
-    if(unload&&!copied&&unload.base===(raw?._revision||0)){
-      if(unload.all?.format)raw={...unload.all,_revision:raw?._revision||0};
-      else if(raw&&Array.isArray(unload.questions)&&unload.questions.length){const byId=new Map(unload.questions.map(q=>[q.id,q]));raw={...raw,questions:raw.questions.map(q=>byId.get(q.id)||q)};}
-      resumed=raw!==null&&raw!==undefined;}}
-  if(raw){revision=copied?0:raw._revision||0;if(fromFile){revision=storedRev;}data=migrate(raw);if(fromFile)remember();if(resumed)remember();if(copied||raw.format!==FORMAT){await new Promise((resolve,reject)=>{const tx=database.transaction('backups','readwrite');tx.objectStore('backups').put(raw,'before-structure-v2');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});status('기존 입력을 보존하고 문항 구성으로 옮겼습니다.');remember();}}
-  else if(demo){data=validate(await(await fetch(new URL('./examples.json',import.meta.url))).json());remember();}
-  current=data.questions[0]||null;{const first=data.exams.find(e=>e.status==='drafting'),param=new URLSearchParams(location.search).get('view');if(param==='desk'){view.name='desk';view.examId=examOf(data,current?.id)?.id||null;}else{void first;view.name='library';Object.assign(libState(view),{pool:'drafting'});}}/* 11-11 사용자: 들어가면 「출제 중인 문항」부터 — 마지막 시험지 배치·점검을 열어 그때서야 조판하지 않게 */renderAll();if(raw)status('저장한 문항을 열었습니다.');if(fromFile)notice('앱 저장소보다 새로운 자동 저장 파일(문서/5E/출제)에서 되살렸습니다.');if(!raw&&!demo)status('새 문항 또는 엑셀 올리기로 시작하세요.');
+  const restored = await storage.restore();
+  typesetStandards = restored.standards;
+  typesetForms = restored.forms;
+  if (restored.data) data = restored.data;
+  if (restored.backedUp) status('기존 입력을 보존하고 문항 구성으로 옮겼습니다.');
+  if (restored.needsSave) remember();
+  current=data.questions[0]||null;{const first=data.exams.find(e=>e.status==='drafting'),param=new URLSearchParams(location.search).get('view');if(param==='desk'){view.name='desk';view.examId=examOf(data,current?.id)?.id||null;}else{void first;view.name='library';Object.assign(libState(view),{pool:'drafting'});}}/* 11-11 사용자: 들어가면 「출제 중인 문항」부터 — 마지막 시험지 배치·점검을 열어 그때서야 조판하지 않게 */renderAll();if(restored.loaded)status('저장한 문항을 열었습니다.');if(restored.fromFile)notice('앱 저장소보다 새로운 자동 저장 파일(문서/5E/출제)에서 되살렸습니다.');if(!restored.loaded&&!demo)status('새 문항 또는 엑셀 올리기로 시작하세요.');
 }catch(e){// 열지 못한 이유는 사라지지 않게 둔다 — 6초 뒤 지워지면 빈 보관함만 남아 저장이 없어진 것처럼 보인다.
-  saveBlocked=true;view.loadError='저장된 입력을 열지 못했습니다. 기존 저장은 보존했습니다. '+e.message;renderAll();status(view.loadError,true,{keep:true});}
+  storage.block();view.loadError='저장된 입력을 열지 못했습니다. 기존 저장은 보존했습니다. '+e.message;renderAll();status(view.loadError,true,{keep:true});}
   try{standards=await loadStandards();}catch{status('성취기준 자료를 불러오지 못했습니다. 자료 열람에서 다시 시도하세요.',true);}
 }
 // 전체 표(엑셀형): 시험지 안에서 열면 그 시험지 문항만 시험지 순서대로, 아니면 보관함 문항.
@@ -268,7 +202,7 @@ function refreshColumn(q){
   document.querySelectorAll(`#rows td[data-id="${q.id}"] textarea[data-field]`).forEach(t=>{if(t.closest('.grid-editing'))return;const v=fieldValue(q,t.dataset.field);if(t.value!==v)t.value=v;});
   if(current?.id===q.id&&sheetView==='parts')renderParts($('#sheet-parts'),current);
 }
-function choose(q){if(!q||q.id===current?.id)return;current=q;selection=null;sourceTarget='question';editKey='';document.querySelectorAll('#registry thead th[data-id]').forEach(n=>n.dataset.current=String(n.dataset.id===q.id));if($('#detail-dialog').open)renderDetail();renderSheetView();if(!$('#sources').hidden)renderSources();if(!$('#preview-dialog').hidden)void openTypeset();renderView();}
+function choose(q){if(!q||q.id===current?.id)return;current=q;selection=null;sourceTarget='question';editor.endGroup();document.querySelectorAll('#registry thead th[data-id]').forEach(n=>n.dataset.current=String(n.dataset.id===q.id));if($('#detail-dialog').open)renderDetail();renderSheetView();if(!$('#sources').hidden)renderSources();if(!$('#preview-dialog').hidden)void openTypeset();renderView();}
 function openDetail(tab='composition'){if(!current)return;renderDetail();switchTab(tab);if(!$('#detail-dialog').open)$('#detail-dialog').showModal();}
 function figureMarkup(f,key){return `<div class="figure-slot">${f?`<img src="${E(f.data)}" alt="${E(f.name)}"><span class="figure-name">${E(f.name)}</span>`:'<span class="muted">그림을 추가하세요.</span>'}<div class="figure-actions"><button data-action="image" data-image="${E(key)}">${f?'그림 바꾸기':'파일 열기'}</button>${embedded?`<button data-action="capture" data-image="${E(key)}">현재 5E 그림</button>`:''}${embedded&&f?.editable?.source?`<button data-action="edit-figure" data-image="${E(key)}">5E 원본 편집</button>`:''}${f?`<button data-action="clear-image" data-image="${E(key)}">그림 제거</button>`:''}</div></div>`;}
 function renderBlocks(){let html='';const walk=(parent,depth)=>{for(const b of current.blocks.filter(x=>x.parent===parent)){html+=`<section class="block ${depth?'child':''}" data-block="${b.id}"><div class="block-header"><span class="kind">${KINDS[b.kind]}</span><input class="block-name" data-bfield="label" aria-label="${E(b.label)} 이름" value="${E(b.label)}" maxlength="240"><details class="block-options"><summary>배치·순서</summary><div><select data-bfield="parent" aria-label="${E(b.label)} 묶음"><option value="">문항에 배치</option>${parentOptions(current,b).map(x=>`<option value="${x.id}" ${b.parent===x.id?'selected':''}>${E(x.label)} 안에</option>`).join('')}</select>${b.kind==='group'?`<select data-bfield="layout" aria-label="${E(b.label)} 배치">${options(['세로','나란히'],b.layout)}</select><label><input type="checkbox" data-bboxed aria-label="${E(b.label)} 테두리 상자" ${b.boxed?'checked':''}>테두리 상자</label>`:''}<div class="block-tools"><button data-action="up" aria-label="${E(b.label)} 위로">↑</button><button data-action="down" aria-label="${E(b.label)} 아래로">↓</button><button data-action="reference" aria-label="${E(b.label)} 근거">근거</button><button data-action="remove-block" aria-label="${E(b.label)} 제거">×</button></div></div></details></div><div class="block-body">`;
@@ -291,11 +225,6 @@ function renderTable(t,id,full){let html=`<div class="table-card" data-table="${
   return html+`</tbody></table></div><label class="table-note">단위·각주<input data-tfield="note" aria-label="표 단위·각주" value="${E(t.note)}" maxlength="32767" placeholder="예: 질량 kg · ㉠은 미지값"></label></div>`;
 }
 function renderDetail(){if(!current)return;$('#question-title').textContent=`${current.number||'번호 미입력'}번 문항`;$('#structure-count').textContent=current.blocks.length+'개 구성';$('#ask').value=current.ask;renderBlocks();renderChoices();$('#tables').innerHTML=current.blocks.filter(b=>b.kind==='table').map(b=>renderTable(b.table,b.id,true)).join('')+(current.style==='대응표'?renderTable(current.choiceTable,'choices',true):'')||'<p class="muted">구성 추가에서 표를 추가하세요. 그림을 표 안의 셀에도 넣을 수 있습니다.</p>';renderEvidence();switchTab(activeTab);grid?.refresh();}
-// 완성한 문항의 내용이 바뀌면 점검으로 돌린다(상태는 내용이 아니다).
-// 태그·난이도(보관함 분류)는 내용이 아니므로 바꿔도 완성 상태를 유지한다.
-const contentOf=q=>{const {typeset,references,workflow,reviews,authoring,tags,difficulty,name,...c}=q;return JSON.stringify(c);};
-function completeKeys(only=null){const m=new Map();for(const q of only?[only]:data.questions)if(q.workflow==='complete')m.set(q.id,contentOf(q));return m;}
-function demoteEdited(keys){let n=0;for(const [id,k] of keys){const q=data.questions.find(x=>x.id===id);if(q?.workflow==='complete'&&contentOf(q)!==k){q.workflow='review';n++;}}if(n)setTimeout(()=>status(`완성한 문항 ${n}개의 내용이 바뀌어 점검할 문항으로 옮겼습니다.`),0);}
 // 화면: cards(분류별 카드) · desk(5E_cell·5E_hwp 작업대) · exam(시험지 구성). 처음에는 문항이 있으면 카드로 연다.
 let view={name:'library',status:'drafting',query:'',type:'',stage:'all',examId:null};
 const appView=()=>view;// 쪽 그리기 안에서 지역 이름 view(그린 쪽)와 겹치지 않게
@@ -375,7 +304,7 @@ function show(name,extra={}){if(name!=='desk'&&grid?.finish()===false)return;vie
 // (문항 150개면 카드에서 단추 하나 누를 때마다 숨은 시트를 다시 그리느라 50ms·느린 컴퓨터 300ms가 들었다).
 let deskStale=false;
 function renderDesk(){cellNode=null;renderRows();if(current)renderDetail();renderSheetView();deskStale=false;}
-function renderAll(){if(view.name==='desk'){cellNode=null;renderRows();}else deskStale=true;if($('#slot-dialog')?.open&&current)openSlots(current);if(view.name==='desk'){if(current)renderDetail();renderSheetView();}renderView();$('#undo').disabled=!history.length;$('#redo').disabled=!future.length;if(view.name==='desk')grid?.refresh({questionId:current?.id});syncTypeset(current);}
+function renderAll(){if(view.name==='desk'){cellNode=null;renderRows();}else deskStale=true;if($('#slot-dialog')?.open&&current)openSlots(current);if(view.name==='desk'){if(current)renderDetail();renderSheetView();}renderView();editor.syncButtons();if(view.name==='desk')grid?.refresh({questionId:current?.id});syncTypeset(current);}
 // 데이터는 하나: 시트·구성 값을 고치면 한글 창에 바로 반영한다. 글만 바뀌었으면 그 문단만 바꾸고(서식 유지),
 // 구성·배치·선지 표현처럼 모양이 바뀌었으면 잠시 뒤 다시 그린다. value는 확정 전(입력 중) 값일 수도 있다.
 let redrawTimer=0,syncSeq=0;
@@ -427,7 +356,7 @@ function switchTab(tab){activeTab=tab;for(const name of ['composition','tables',
 function renderEvidence(){const q=current;$('#evidence').innerHTML=`<label class="evidence-row"><span>출처</span><input data-qfield="source" aria-label="출처" value="${E(q.source)}" placeholder="시험·교과서·쪽수 등"></label><label class="evidence-row"><span>출제 의도</span><textarea data-qfield="intent" aria-label="출제 의도" rows="2">${E(q.intent)}</textarea></label><label class="evidence-row"><span>해설</span><textarea data-qfield="explanation" aria-label="해설" rows="3">${E(q.explanation)}</textarea></label><div class="evidence-row"><span>성취기준</span><div><strong>${E(q.standardCode||'미연결')}</strong> <button data-action="open-standard">성취기준 찾기</button></div></div><div class="evidence-row"><span>연결 근거</span><div>${q.references.map((r,i)=>`<div class="ref-row"><button data-ref="${i}">${E(targetLabel(r.target))} · ${E(r.label)}<br><small>${E(r.quote)}</small></button><button data-remove-ref="${i}">해제</button></div>`).join('')||'<p class="muted">교과서나 참고자료를 열어 문항·그림·표·선지에 근거를 연결하세요.</p>'}<button data-action="open-docs">자료 연결</button></div></div>`;}
 function targetLabel(target){return current?targetDisplay(current,target):'문항';}
 function changeField(q,key,value){if(key==='points'){if(value===''||!Number.isFinite(Number(value))||Number(value)<0||Number(value)>10000)throw Error('배점은 0~10,000 사이 숫자로 입력하세요.');q.points=Number(value);}else if(key==='answer')q.answer=value===''?null:Number(value);else if(key==='preset'){if(value!==q.preset)applyPreset(q,value);}else {q[key]=value;if(key==='type'&&value==='합답형'&&!q.blocks.some(b=>b.kind==='bogi'))q.blocks.push(block('bogi'));}}
-document.addEventListener('focusout',()=>{editKey='';});
+document.addEventListener('focusout',()=>{editor.endGroup();});
 document.addEventListener('input',e=>{const n=e.target;if(grid?.manages(n)||n.tagName==='SELECT'||n.type==='radio'||!current)return;const key=n.dataset.field;
   if(key){mutate(()=>changeField(current,key,n.value),{render:false,key:current.id+':'+key});if(key==='ask')$('#ask').value=current.ask;if(key==='number')$('#question-title').textContent=current.number+'번 문항';$('#formula-value').value=n.value;return;}
   if(n.id==='ask'||n.dataset.qfield){const k=n.id==='ask'?'ask':n.dataset.qfield;mutate(()=>current[k]=n.value,{render:false,key:current.id+':'+k});if(k==='ask'){const cell=$(`#rows tr[data-id="${current.id}"] [data-field="ask"]`);if(cell)cell.value=n.value;}return;}
@@ -721,7 +650,7 @@ $('#new').onclick=()=>newDialog.open();
 $('#edit-detail').onclick=()=>openDetail();
 $('#detail-dialog').addEventListener('close',()=>{grid?.finish();renderRows();renderSheetView();grid?.refresh({questionId:current?.id});});
 $('#add').onclick=()=>{addParent=null;$('#add-dialog').showModal();};$('#duplicate').onclick=()=>mutate(()=>{if(data.questions.length>=500)throw Error('문항은 500개까지 만들 수 있습니다.');current=duplicateQuestion(current);current.number=nextNumber();data.questions.push(current);});
-function replay(which){grid?.finish(true);const source=which==='redo'?future:history,destination=which==='redo'?history:future,old=source.pop();if(!old)return;destination.push(copyTree(data));const id=current?.id,ideas=data.ideas;data=old;if(ideas)data.ideas=ideas;current=data.questions.find(q=>q.id===id)||data.questions[0]||null;editKey='';renderAll();remember();}
+function replay(which){grid?.finish(true);editor.replay(which);}
 $('#undo').onclick=()=>replay('undo');$('#redo').onclick=()=>replay('redo');
 // 열 머리 우클릭: 조판 보기 · 복제 · 삭제. (휴지통을 열 머리에 두면 '조판 보기'를 누르다 삭제가 눌린다.)
 const ctx=document.createElement('div');ctx.id='ctx-menu';ctx.setAttribute('role','menu');ctx.hidden=true;document.body.append(ctx);
@@ -794,68 +723,92 @@ document.addEventListener('click',e=>{if(!e.target.closest('.top-more')){$('#top
 $('#top-menu').addEventListener('click',()=>{$('#top-menu').hidden=true;});
 $('#top-new-exam').addEventListener('click',()=>newExamDialog({seed:view.name==='card'?current?.id:null}));
 $('#send-hwp').onclick=()=>{const exam=examById(data,$('#send-hwp').dataset.exam);if(exam)void sendExam(exam);};
-$('#import').onclick=()=>$('#excel-file').click();$('#excel-file').accept=SHEET_FILE_ACCEPT;$('#excel-file').onchange=async()=>{const file=$('#excel-file').files[0];$('#excel-file').value='';if(!file)return;
-  // 크기는 읽기 전에 본다(12-01 점검 E) — 예전에는 파일을 통째로 메모리에 올린 뒤에야 한도를 넘는지 보았다. 문구는 sheet-file.js와 같다.
-  if(file.size>STORE_LIMIT_MB*1024*1024){status(`${STORE_LIMIT_MB} MB 이하의 문항 파일을 선택하세요.`,true);return;}
-  await openSheetFile(file.name,new Uint8Array(await file.arrayBuffer()));};
-// 1.7.1: 파일은 확장자가 아니라 안쪽 바이트로 가른다(sheet-file.js) — .5e(문항·시험지), 1.7.0 .exampool, 엑셀.
-// 그림·한글 시험지 .5e를 여기서 열면 5E가 맞는 프로그램으로 넘겨 연다(막다른 경고 대신).
-async function openSheetFile(name,bytes){try{
-  status('파일 확인 중…');const read=await readSheetFile(name,bytes,{importExcel:buffer=>importExcel(window.XLSX,window.JSZip,buffer)});
-  if(read.kind==='project'){if(!embedded)throw Error('이 파일은 5E에서 여는 프로젝트입니다.');pending=null;window.parent.dispatchEvent(new window.parent.CustomEvent('5e:project-open',{detail:{name,bytes}}));status('');return;}
-  pending=read.pending;
-  $('#import-exam-opt').hidden=!pending.exams?.length;$('#import-no-exam').checked=false;
-  const matches=pending.questions.filter(q=>data.questions.some(x=>x.id===q.id)).length;$('#import-count').textContent=`${pending.questions.length}문항 · ${pending.documents.length}자료${pending.exams?.length?` · 시험지 ${pending.exams.length}개(시험지로 등록 — 문항은 그 시험지 안에)`:''}${pending.forms?.length?` · 학교 양식 ${pending.forms.length}개`:''} · 기존 문항과 일치 ${matches}개${pending.warnings?.length?' · '+pending.warnings.join(' '):''}`;$('#import-preview').innerHTML='<table><thead><tr><th>번호</th><th>답안형</th><th>구성</th><th>발문</th></tr></thead><tbody>'+pending.questions.slice(0,20).map(q=>`<tr><td>${E(q.number)}</td><td>${E(q.type)}</td><td>${q.blocks.length}개</td><td>${E(q.ask)}</td></tr>`).join('')+'</tbody></table>';openStaticConfirm($('#import-dialog'),{confirm:$('#apply-import')});status('불러올 내용을 확인하세요. 적용 전에는 기존 입력이 바뀌지 않습니다.');
-}catch(e){pending=null;status(e.message,true);}}
-// 1.7.1: 5E가 넘겨 준 .5e(문항·시험지) — 그림 화면에서 열었거나 설치판에서 파일을 두 번 눌렀을 때. 같은 「불러올 내용 확인」 창으로.
-window.addEventListener('message',e=>{if(!fromOwn(e)||e.source!==window.parent||e.data?.channel!=='5e-question-sheet'||e.data.action!=='open-project-file')return;const m=e.data;if(m.bytes instanceof Uint8Array||m.bytes instanceof ArrayBuffer)void openSheetFile(String(m.name||'프로젝트.5e'),new Uint8Array(m.bytes));});
-$('#apply-import').onclick=()=>{if(!pending)return;const applied=mutate(()=>{const update=$('input[name="import-mode"]:checked').value==='update',docMap=new Map();for(const incoming of pending.documents){const existing=data.documents.find(d=>d.id===incoming.id);if(existing&&JSON.stringify(existing)!==JSON.stringify(incoming)){const d=clone(incoming);d.id=uid();data.documents.push(d);docMap.set(incoming.id,d.id);}else if(!existing)data.documents.push(clone(incoming));}
-  const qidMap=new Map(),batch=uid(),at0=new Date().toISOString(),noExam=$('#import-no-exam').checked;for(const incoming of pending.questions){const q=update?clone(incoming):duplicateQuestion(incoming);qidMap.set(incoming.id,q.id);if(!data.questions.some(v=>v.id===q.id)){q.origin={kind:'import',file:String(pending.fileName||'불러온 파일').slice(0,120),at:at0,batch};/* 11-15(승인 5): 파일에 만든 시각이 없으면 불러온 시각 */if(!q.createdAt)q.createdAt=at0;}q.references.forEach(r=>{if(docMap.has(r.documentId))r.documentId=docMap.get(r.documentId);});const at=data.questions.findIndex(v=>v.id===q.id);if(update&&at>=0)data.questions[at]=keepAppOnly(q,data.questions[at]);else data.questions.push(q);current=data.questions[update&&at>=0?at:data.questions.length-1];}
-  // 시험지도 함께 들여온다(H5): 문항 ID가 새로 매겨졌으면(복사본) 새 ID로 옮기고, 한 문항은 한 시험지에만 있게 다른 시험지에서는 뺀다.
-  for(const incoming of noExam?[]:pending.exams||[]){const items=incoming.items.map(id=>qidMap.get(id)).filter(Boolean);if(!items.length)continue;
-    // 11-15: 양식·틀·목표·문항 아래 여백·단 나누기도 같이(문항 ID는 새 ID로).
-    const remap=o=>o&&typeof o==='object'?Object.fromEntries(Object.entries(o).map(([k,v])=>[qidMap.get(k),v]).filter(([k])=>k)):undefined,extra={...(incoming.formId?{formId:incoming.formId}:{}),...(incoming.frame?{frame:incoming.frame}:{}),...(incoming.goal?{goal:incoming.goal}:{}),...(incoming.after?{after:remap(incoming.after)}:{}),...(incoming.breaks?{breaks:remap(incoming.breaks)}:{})};
-    for(const e of data.exams)e.items=e.items.filter(id=>!items.includes(id));
-    const same=update?data.exams.find(e=>e.id===incoming.id):null;
-    if(same)Object.assign(same,{title:incoming.title,status:incoming.status,items,...extra,updatedAt:new Date().toISOString()});
-    else data.exams.push({...newExam(incoming.title),status:incoming.status||'drafting',items,...extra,...(incoming.sentAt?{sentAt:incoming.sentAt}:{})});}if(data.questions.length>500||data.documents.length>40)throw Error('문항 500개 또는 자료 40개를 초과합니다.');});if(applied){const forms=pending.forms||[],stds=pending.standards||[];$('#import-dialog').close();pending=null;void importFormsAndStandards(forms,stds);}else $('#import-count').textContent=$('#status').textContent;};
-// 11-15(시안 문항목록-시험지 E): 시험지 파일에 든 학교 양식·조판 기준을 이 기기에 등록한다(같은 ID가 있으면 그대로 둠) — 불러온 시험지가 양식째 바로 쓰인다.
-async function importFormsAndStandards(forms,stds){try{
-  const newStd=stds.filter(x=>x.id!=='kice'&&!typesetStandards.some(t=>t.id===x.id));if(newStd.length)await saveTypesetStandards([...typesetStandards,...newStd]);
-  const newForms=forms.filter(f=>!typesetForms.some(t=>t.id===f.id)&&f.bytes instanceof Uint8Array).map(f=>({...f}));
-  if(newForms.length){await saveTypesetForms([...typesetForms,...newForms]);status(`학교 양식 ${newForms.length}개를 함께 등록했습니다 · 시험지에 바로 쓰입니다`);}
-}catch(e){status('학교 양식을 등록하지 못했습니다: '+e.message,true);}}
-// 11-15: 시험지 파일로 저장 — 문항·순서·그림·자료·학교 양식·조판 기준을 한 파일에. 다른 기기에서 「시험지로 등록」으로 통째로 들어온다.
-// 1.7.1: 형식을 .exampool(JSON) → .5e(kind 'sheet')로. 그림·양식이 base64 글자 대신 상자 안 파일로 들어가 작아진다.
-// 저장 창(이름·자리를 고름)을 띄울 수 있으면 띄우고(설치판·크롬), 아니면 지금처럼 출제 폴더 자동 저장(설치판)·내려받기(웹).
-function savePicker(){try{const host=window.parent?.showSaveFilePicker?window.parent:window.showSaveFilePicker?window:null;return host?host.showSaveFilePicker.bind(host):null;}catch{return null;}}
-async function saveProjectFile(name,build){
-  const picker=savePicker();
-  // 저장 창은 누른 순간에 열어야 한다(사용자 동작이 살아 있을 때) — 파일은 그 뒤에 만든다.
-  const handle=picker?picker({suggestedName:name,startIn:'documents',types:[{description:'5E 프로젝트 파일',accept:{'application/zip':['.5e']}}]}):null;if(handle)void handle.catch(()=>{});
-  const blob=build();
-  if(handle){const h=await handle,w=await h.createWritable();await w.write(blob);await w.close();return {desktop:false,picked:true,name:h.name};}
-  return download(new Uint8Array(await blob.arrayBuffer()),name,'application/zip');}
-// 1.7.1(시안 파일형식-메뉴-1116 ①): ⌘S·「저장 (.5e)」 — 시험지 안이면 그 시험지, 아니면 보관함 전체(문항·자료·시험지·쓰는 학교 양식)를 .5e 한 파일로.
-async function saveLibraryFile(){try{
-  const ex=view.name==='exam'&&view.examId?examById(data,view.examId):null;
-  if(ex){await saveExamFile(ex);return;}
-  const formIds=new Set(data.exams.map(e=>e.formId).filter(Boolean)),forms=typesetForms.filter(f=>formIds.has(f.id)),stdIds=new Set(forms.map(f=>f.standardId).filter(Boolean));
-  const bundle={format:FORMAT,scope:'library',questions:data.questions,documents:data.documents,exams:data.exams,...(forms.length?{forms}:{}),...(stdIds.size?{standards:typesetStandards.filter(s=>stdIds.has(s.id))}:{})};
-  const name=projectFileName('5E_exam 보관함');
-  const saved=await saveProjectFile(name,()=>buildSheetProject(bundle,{name:'5E_exam 보관함'}));
-  status((saved.picked?`저장 · ${saved.name}`:savedText(saved,'보관함 파일'))+` · 문항 ${bundle.questions.length}개 · 시험지 ${bundle.exams.length}개`);
-}catch(e){if(e?.name==='AbortError'){status('');return;}status('저장하지 못했습니다: '+e.message,true);}}
-$('#save-project').onclick=()=>void saveLibraryFile();
-async function saveExamFile(exam){try{
-  const bundle=examBundle(data,exam,{forms:typesetForms,standards:typesetStandards}),name=projectFileName(exam.title);
-  const saved=await saveProjectFile(name,()=>buildSheetProject(bundle,{name:exam.title}));
-  status((saved.picked?`시험지 파일 저장 · ${saved.name}`:savedText(saved,'시험지 파일'))+` · 문항 ${bundle.questions.length}개${bundle.forms?' · 학교 양식 포함':''}`);
-}catch(e){if(e?.name==='AbortError'){status('');return;}status('시험지 파일을 저장하지 못했습니다: '+e.message,true);}}
+const transfer = createSheetTransfer({
+  library: () => data,
+  catalog: () => ({forms: typesetForms, standards: typesetStandards}),
+  saveForms: saveTypesetForms, saveStandards: saveTypesetStandards, download,
+  model: {uid, duplicateQuestion, newExam, keepAppOnly},
+  codec: {
+    limitMB: STORE_LIMIT_MB, examBundle,
+    fileName: title => projectFileName(title),
+    build: (bundle, title) => buildSheetProject(bundle, {name: title}),
+    read(name, bytes) {
+      status('파일 확인 중…');
+      return readSheetFile(name, bytes, {importExcel: buffer => importExcel(window.XLSX, window.JSZip, buffer)});
+    },
+  },
+});
+$('#import').onclick = () => $('#excel-file').click();
+$('#excel-file').accept = SHEET_FILE_ACCEPT;
+$('#excel-file').onchange = () => {
+  const file = $('#excel-file').files[0];
+  $('#excel-file').value = '';
+  if (file) return openSheetFile(file);
+};
+async function openSheetFile(source) {
+  try {
+    const result = await transfer.open(source);
+    pending = result?.pending ?? null;
+    if (!result) { status(''); return; }
+    $('#import-exam-opt').hidden = !result.preview.exams;
+    $('#import-no-exam').checked = false;
+    $('#import-count').textContent = renderImportPreview($('#import-preview'), result.preview);
+    openStaticConfirm($('#import-dialog'), {confirm: $('#apply-import')});
+    status('불러올 내용을 확인하세요. 적용 전에는 기존 입력이 바뀌지 않습니다.');
+  } catch (e) { pending = null; status(e.message, true); }
+}
+window.addEventListener('message', e => {
+  if (!fromOwn(e) || e.source !== window.parent || e.data?.channel !== '5e-question-sheet' || e.data.action !== 'open-project-file') return;
+  const {name, bytes} = e.data;
+  if (bytes instanceof Uint8Array || bytes instanceof ArrayBuffer) {
+    void openSheetFile({name: String(name || '프로젝트.5e'), bytes: new Uint8Array(bytes)});
+  }
+});
+$('#apply-import').onclick = () => {
+  if (!pending) return;
+  const applied = mutate(() => {
+    const {changes, current: selected} = transfer.merge(pending, {
+      update: $('input[name="import-mode"]:checked').value === 'update',
+      noExam: $('#import-no-exam').checked,
+    });
+    // 다른 편집기가 들고 있는 시험지 객체와 보관함 배열의 참조를 유지한다.
+    const exams = changes.exams.map((next, i) => {
+      const before = data.exams[i];
+      return before && before !== next ? Object.assign(before, next) : next;
+    });
+    data.exams.splice(0, data.exams.length, ...exams);
+    data.documents.splice(0, data.documents.length, ...changes.documents);
+    data.questions.splice(0, data.questions.length, ...changes.questions);
+    if (selected) current = selected;
+  });
+  if (!applied) { $('#import-count').textContent = $('#status').textContent; return; }
+  $('#import-dialog').close();
+  const incoming = pending;
+  pending = null;
+  void transfer.registerForms(incoming).then(count => {
+    if (count) status(`학교 양식 ${count}개를 함께 등록했습니다 · 시험지에 바로 쓰입니다`);
+  }).catch(e => status('학교 양식을 등록하지 못했습니다: ' + e.message, true));
+};
+$('#save-project').onclick = () => {
+  const exam = view.name === 'exam' && view.examId ? examById(data, view.examId) : null;
+  void saveExamFile(exam);
+};
+async function saveExamFile(exam) {
+  try {
+    const {saved, bundle} = await transfer.save(exam);
+    const title = exam ? '시험지 파일' : '보관함 파일';
+    const label = saved.picked ? (exam ? '시험지 파일 저장 · ' : '저장 · ') + saved.name : savedText(saved, title);
+    const suffix = exam ? (bundle.forms ? ' · 학교 양식 포함' : '') : ` · 시험지 ${bundle.exams.length}개`;
+    status(`${label} · 문항 ${bundle.questions.length}개${suffix}`);
+  } catch (e) {
+    if (e?.name === 'AbortError') { status(''); return; }
+    status((exam ? '시험지 파일을 저장하지 못했습니다: ' : '저장하지 못했습니다: ') + e.message, true);
+  }
+}
 function fileData(file){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(Error('파일을 읽지 못했습니다.'));r.readAsDataURL(file);});}
 $('#figure-file').onchange=async()=>{const file=$('#figure-file').files[0],owner=imageTarget;if(!file||!owner)return;try{if(file.size>5*1024*1024||!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error('5 MB 이하의 PNG·JPEG·WebP 그림을 선택하세요.');const value=await fileData(file),image=await loadImage(value);if(image.naturalWidth*image.naturalHeight>40000000)throw Error('그림 크기를 줄여주세요.');const figure={name:file.name,data:value,width:image.naturalWidth,height:image.naturalHeight};if(file.type==='image/png'&&embedded){window.parent.postMessage({channel:'5e-question-sheet',action:'read-figure',qid:owner.qid,key:owner.key,figure},OWN);return;}mutate(()=>{const q=data.questions.find(q=>q.id===owner.qid),holder=imageHolder(q,owner.key);if(!holder)throw Error('그림을 넣을 구성을 찾지 못했습니다.');holder.figure=figure;});}catch(e){status(e.message,true);}finally{$('#figure-file').value='';imageTarget=null;}};
 window.addEventListener('message',e=>{if(!fromOwn(e)||e.source!==window.parent||e.data?.channel!=='5e-question-sheet')return;const m=e.data;if(m.error&&!/^author-/.test(m.action||'')){if(m.requestId===handoffRequest){handoffRequest=null;$('#handoff').disabled=false;}status(m.error,true);return;}if(m.action==='handoff-ready'&&m.requestId===handoffRequest){handoffRequest=null;$('#handoff').disabled=false;status('한글로 보내기 완료'+(m.warnings?.length?' · '+m.warnings.join(' '):''));return;}if(m.action==='pick-cancelled'){status('그림 가져오기를 취소했습니다.');return;}if(m.action==='figure-ready'){/* 11-14 3차 37: 열린 조판 문서에 같은 그림 자리가 있으면 그 그림만 바꿔 끼워 문서 전체 다시 조판(버벅임)을 피한다 */const swap=String(m.key||'').startsWith('block:')&&typesetter?.questionId===m.qid?typesetter.swapFigure?.(m.key.slice(6),m.figure):null;Promise.resolve(swap).catch(()=>false).then(()=>mutate(()=>{const q=data.questions.find(q=>q.id===m.qid),holder=q&&imageHolder(q,m.key);if(!holder)throw Error('그림을 넣을 구성을 찾지 못했습니다.');holder.figure=m.figure;}));}});
-if(embedded){$('#handoff').hidden=false;$('#handoff').onclick=async()=>{if(!current||handoffRequest)return;try{const question=handoffQuestion(current);const {typesetMatches,LAYOUT_VERSION}=await import('./typeset-model.js?v=1014-compact-panel');if(!current.typeset||current.typeset.layoutVersion!==LAYOUT_VERSION||!await typesetMatches(current.typeset,current))throw Error('문항 조판을 열어 확인하고 조판 저장을 누른 뒤 보내세요.');await saveQueue;const requestId=uid();handoffRequest=requestId;$('#handoff').disabled=true;status('선택 문항을 한글로 보내는 중…');window.parent.postMessage({channel:'5e-question-sheet',action:'handoff',requestId,packet:{format:FORMAT,version:2,question,typeset:current.typeset}},OWN);}catch(e){status(e.message,true);}};$('#return').onclick=async()=>{await saveQueue.catch(()=>{});window.parent.postMessage({channel:'5e-question-sheet',action:'close'},OWN);};}
+if(embedded){$('#handoff').hidden=false;$('#handoff').onclick=async()=>{if(!current||handoffRequest)return;try{const question=handoffQuestion(current);const {typesetMatches,LAYOUT_VERSION}=await import('./typeset-model.js?v=1014-compact-panel');if(!current.typeset||current.typeset.layoutVersion!==LAYOUT_VERSION||!await typesetMatches(current.typeset,current))throw Error('문항 조판을 열어 확인하고 조판 저장을 누른 뒤 보내세요.');await storage.whenSaved();const requestId=uid();handoffRequest=requestId;$('#handoff').disabled=true;status('선택 문항을 한글로 보내는 중…');window.parent.postMessage({channel:'5e-question-sheet',action:'handoff',requestId,packet:{format:FORMAT,version:2,question,typeset:current.typeset}},OWN);}catch(e){status(e.message,true);}};$('#return').onclick=async()=>{await storage.whenSaved().catch(()=>{});window.parent.postMessage({channel:'5e-question-sheet',action:'close'},OWN);};}
 $('#example').onclick=async()=>{try{const v=validate(await(await fetch(new URL('./examples.json',import.meta.url))).json());mutate(()=>{const qs=v.questions.map(duplicateQuestion);data.questions.push(...qs);current=qs[0];activeTab='composition';});}catch(e){status(e.message,true);}};
 // Reference pane is deliberately closed until requested.
 const loadRuntime=createPdfRuntimeLoader();let runtimeQueue=Promise.resolve();const runtimeTask=fn=>{const p=runtimeQueue.catch(()=>{}).then(async()=>fn(await loadRuntime()));runtimeQueue=p;return p;};
@@ -1026,7 +979,7 @@ function makeTypesetter(){return createTypesetter({standardOf:typesetStandardOf,
           const {questionFingerprint}=await import('./typeset-model.js?v=1014-compact-panel');
           if(snapshot.fingerprint!==await questionFingerprint(target))throw Error('시트 내용과 저장 전 조판 수정이 함께 바뀌었습니다. 시트 수정을 되돌린 뒤 조판을 저장하세요. 기존 조판 수정은 유지됩니다.');
           // 1.7.3(사용자 12-01): 조판 저장은 되돌리기 기록을 쓰지 않는다 — 자동 저장이 몇 번 일어나면 ⌘Z가 「조판 저장」만 되돌려 실제 입력을 못 무르던 것.
-          if(!mutate(()=>target.typeset=snapshot,{record:false}))throw Error('조판을 저장하지 못했습니다.');await saveQueue;
+          if(!mutate(()=>target.typeset=snapshot,{record:false}))throw Error('조판을 저장하지 못했습니다.');await storage.whenSaved();
         },onDiverge:diverged=>{$('#typeset-discard').hidden=!diverged;},onTextEdit:(changes,questionId)=>{
           if(lockedNotice(data.questions.find(q=>q.id===questionId)))return false;
           // 한글 창에서 고친 글: 같은 문항의 해당 칸만 바꾼다. 한글 창은 이미 그 글을 보여 주므로 다시 그리지 않는다.
@@ -1523,7 +1476,7 @@ async function sendExamNow(exam,{download:asFile=false,variant=false,print=false
       for(const [i,q] of need.entries()){status(`조판 만드는 중 ${i+1}/${need.length} · ${q.number}번`);sendProgress.step('typeset',`${q.number}번 조판 만드는 중 · ${i+1}/${need.length}`,i/need.length);
         await new Promise(r=>setTimeout(r,0));// 문항 사이 숨 쉴 틈 — 시간 숫자·안내가 문항마다 바뀐다
         try{const t=await typesetter.autoTypeset(q);mutate(()=>{q.typeset=t;},{render:false});}catch(e){const swap=await wholeFallback(exam,q,e.message);if(swap){swapped.push(swap.text);try{const t2=await typesetter.autoTypeset(swap.q);mutate(()=>{swap.q.typeset=t2;},{render:false});}catch{}continue;}const why=`${q.number}번 문항을 조판하지 못해 시험지를 만들지 않았습니다: ${e.message} — 카드에서 고친 뒤 다시 보내세요.`;typesetFailed={id:q.id,key:typesetFailKey(q),message:why};status(why,true);current=q;openCard(q.id);cardEditor.showHwp?.();return;}}
-      await saveQueue;}}
+      await storage.whenSaved();}}
   // 순서를 바꾸면 문항 번호가 바뀌어 저장한 조판과 맞지 않게 된다. 예전에는 만드는 도중 번호 없는 오류로 실패했다(M9). 먼저 모두 확인해 알린다.
 
   status('시험지를 만드는 중…');sendProgress.step('build',`${exam.items.length}문항을 한 시험지로 묶는 중…`,.3);

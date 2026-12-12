@@ -7,23 +7,11 @@
 .st-q-idea{color:var(--st-q-idea)}.st-q-work{color:var(--st-q-work)}.st-q-done{color:var(--st-q-done)}.st-q-used{color:var(--st-q-used)}
 .st-e-work{color:var(--st-e-work)}.st-e-done{color:var(--st-e-done)}.st-e-ended{color:var(--st-e-ended)}.st-trash{color:var(--st-trash)}.st-q-new,.st-e-new{color:var(--ds-ink-3)}
 .st-ico .st-mark{stroke:var(--ds-panel)}
-.side .nav .st-ico{width:18px;height:18px}.side .nav.sub .st-ico{width:15px;height:15px}.side .side-add .st-ico{width:16px;height:16px}
 .pv-st .st-ico{width:15px;height:15px;margin-right:4px}.pv-exam>.st-ico{width:22px;height:22px}
 .dot{width:7px;height:7px;border-radius:50%;display:inline-block;background:var(--st-draft);flex-shrink:0}
 .dot.st-review{background:var(--st-review)}.dot.st-complete{background:var(--st-complete)}
-.shell-body.nav-off>.side{display:none}
 .top-icon{width:var(--ds-h-control);height:var(--ds-h-control);display:grid;place-items:center;padding:0;border:0;border-radius:var(--ds-radius);background:transparent;color:var(--ds-icon);margin-right:var(--ds-space-2)}
 .top-icon[aria-pressed=false]{color:var(--ds-ink-3)}.top-icon:hover{background:var(--ds-hover)}
-.side .nav{display:flex;align-items:center;gap:var(--ds-space-3);border:0;border-radius:var(--ds-radius);background:transparent}
-.side .nav[aria-current=true]{background:var(--ds-selected);color:var(--ds-selected-ink)}
-.side .nav>span{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.side .nav>b{font-weight:var(--ds-weight-regular);font-size:var(--ds-text-meta);color:var(--ds-ink-3);font-variant-numeric:tabular-nums}
-.side .nav.sub{padding-left:calc(var(--ds-space-4) + 18px);font-size:12px;height:28px}
-.side-label{display:flex;align-items:center}
-.side>.side-label:first-child{margin-top:4px}
-.side .side-add{margin-left:auto;width:22px;height:22px;padding:0;justify-content:center;color:var(--ds-ink-3)}
-.side .side-add .ico{width:14px;height:14px}
-@media(max-width:1100px){.side .nav>span,.side .nav>b,.side .nav.sub{font-size:0}.side .nav.sub{display:none}.side .side-add{display:none}}
 .pv{gap:var(--ds-space-5)}
 .pv-head{display:flex;align-items:flex-end;gap:var(--ds-space-5);flex-wrap:wrap}
 .pv-head h1{margin:0;font-size:18px}.pv-head p{margin:4px 0 0;color:var(--ds-ink-3);font-size:var(--ds-text-meta)}
