@@ -2279,6 +2279,13 @@
       "reason": "Exercises immediate keyboard confirmation, duplicate keys and cancellation during delayed exact crop preparation in Chromium/WebKit for root and preview."
     },
     {
+      "path": "tests/test-editor-react-browser.cjs",
+      "findingIds": [
+        "EDITOR-REACT-INITIAL-DOM"
+      ],
+      "reason": "그림 편집기에서 첫 화면의 캔버스와 AI 원본 선택을 유지하고, 페이지·묶음 도구·접힌 패널의 동작이 중복되지 않는지 검사합니다."
+    },
+    {
       "path": "tests/test-page-context-anchor-browser.cjs",
       "findingIds": [
         "PAGE-CONTEXT-LIVE-TAB-ANCHOR"

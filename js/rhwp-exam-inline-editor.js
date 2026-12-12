@@ -1,3 +1,5 @@
+import { mountHwpInlineEditor } from './generated/editors.js?v=1.7.0-four-session-integration';
+export { chooseInlineCrop } from './generated/editors.js?v=1.7.0-four-session-integration';
 import { renderLabeler } from './render/annotations.js?v=1.7.0-four-session-integration';
 import { DEFAULT_TEXT_FONT, DEFAULT_TEXT_SIZE_MM, TEXT_FONTS } from './state.js?v=1.7.0-four-session-integration';
 import { syncDraftRunsToText, setDraftWholeTextStyle } from './text-run-editing.js?v=1.7.0-four-session-integration';
@@ -26,60 +28,27 @@ export class ExamInlineEditor {
     this.root = document.createElement('section');
     this.root.id = 'exam-inline-editor'; this.root.hidden = true;
     this.root.setAttribute('aria-label', '그림 편집');
-    // 11-06 결정 11-05e: 한글에서 그림을 두 번 누르면 그 자리에서 고친다(수식처럼). 도구는 다섯 개만 —
-    // AI 변환 · 복원(그래프 객체로) · 텍스트 · 라벨러 · 자르기. 정밀 작업은 작은 「5E_image에서 자세히」로만 넘어간다.
-    const icon = path => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
-    this.root.innerHTML = `<div class="exam-inline-clip"><div class="exam-inline-picture"><svg class="exam-inline-canvas" aria-label="그림 편집 영역" tabindex="0"></svg></div></div>
-      <div class="exam-inline-image-heading"><span class="exam-edit-badge">그림 편집 중</span><div><button type="button" data-inline-action="apply" class="exam-primary" title="${keyLabel('같은 자리·같은 크기로 반영 (⌘Enter · 되돌리기 ⌘Z)')}">적용</button><button type="button" data-inline-action="close" title="닫기 (Esc)">닫기</button></div></div>
-      <div class="exam-inline-toolbar" role="toolbar" aria-label="그림 편집 도구">
-        <p class="exam-inline-recovery" hidden>보관한 초안을 표시합니다. 적용하면 원본의 현재 라벨을 이 내용으로 바꿉니다.</p>
-        <div class="exam-inline-tools exam-inline-five">
-          <button type="button" class="exam-inline-tool" data-inline-action="ai" title="AI로 이 그림을 다시 그립니다 — 5E_image AI 작업대(이미지 변환)가 이 그림을 참고 그림으로 열립니다">${icon('<path d="M12 3l1.6 4.6L18 9l-4.4 1.4L12 15l-1.6-4.6L6 9l4.4-1.4zM18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z"/>')}<span>AI 변환</span></button>
-          <button type="button" class="exam-inline-tool" data-inline-action="restore" title="그림 속 그래프를 고칠 수 있는 그래프 객체로 되살립니다 — 그래프 창에서 원본을 깔고 맞춥니다">${icon('<path d="M4 4v16h16M7 15c3-1 4-8 6-8s3 5 7 5"/>')}<span data-inline-restore-label>복원</span></button>
-          <button type="button" class="exam-inline-tool" data-inline-action="add-label" title="글자 라벨 넣기 (T) — 그림을 눌러 자리를 고릅니다">${icon('<path d="M5 6h14M12 6v13M9 19h6"/>')}<span>텍스트</span></button>
-          <button type="button" class="exam-inline-tool" data-inline-action="add-leader" title="지시선 라벨 넣기 (⇧T) — 가리킬 곳과 글자 자리를 차례로 누릅니다">${icon('<circle cx="7" cy="17" r="2"/><path d="M8.5 15.5 15 9h5"/>')}<span>라벨러</span></button>
-          <button type="button" class="exam-inline-tool" data-inline-action="crop" title="자르기 (C) — 보이는 영역 다시 고르기">${icon('<path d="M6 3v13a2 2 0 0 0 2 2h13M3 6h13a2 2 0 0 1 2 2v13"/>')}<span>자르기</span></button>
-        </div>
-        <div class="exam-inline-sub">
-          <span class="exam-inline-hint" data-inline-hint>도구를 고르세요 · 글자를 두 번 누르면 바로 고칩니다</span>
-          <button type="button" data-inline-action="revert" hidden title="복원 전의 그림으로 되돌립니다">그림으로 되돌리기</button>
-          <button type="button" class="exam-inline-icon" data-inline-action="elbow" title="지시선 꺾임점" aria-label="꺾임점">${icon('<path d="M5 19V9h10V5"/>')}</button>
-          <button type="button" class="exam-inline-icon" data-inline-action="delete" title="고른 라벨 지우기 (Delete)" aria-label="삭제">${icon('<path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/>')}</button>
-          <button type="button" class="exam-inline-icon" data-inline-action="undo" title="실행 취소 (⌘Z)" aria-label="라벨 편집 실행 취소">${icon('<path d="M9 7 5 11l4 4M5 11h9a5 5 0 0 1 0 10h-2"/>')}</button>
-          <button type="button" class="exam-inline-icon" data-inline-action="redo" title="다시 실행 (⇧⌘Z)" aria-label="다시 실행">${icon('<path d="m15 7 4 4-4 4M19 11h-9a5 5 0 0 0 0 10h2"/>')}</button>
-          <button type="button" class="exam-inline-more" data-inline-action="original" title="손이 많이 가는 정밀 작업은 5E_image에서 — 고친 뒤 「시험지에 반영」하면 이 자리로 돌아옵니다">5E_image에서 자세히 ↗</button>
-        </div>
-        <div class="exam-inline-properties">
-          <label class="exam-inline-text">내용<textarea data-inline-field="text" rows="1" maxlength="10000" aria-label="라벨 내용"></textarea></label>
-          <label>글꼴<select data-inline-field="font" aria-label="라벨 글꼴"></select></label>
-          <label>글자<input data-inline-field="size" type="number" min="2" max="200" step="0.5" aria-label="라벨 글자 크기">pt</label>
-          <label>선<input data-inline-field="stroke" type="number" min="0.05" max="5" step="0.05" aria-label="지시선 굵기">mm</label>
-        </div>
-      </div>`;
     host.append(this.root);
-    this.svg = this.root.querySelector('svg');this.heading=this.root.querySelector('.exam-inline-image-heading');
+    this.updateControls = mountHwpInlineEditor(this.root, {
+      fonts: TEXT_FONTS,
+      applyTitle: keyLabel('같은 자리·같은 크기로 반영 (⌘Enter · 되돌리기 ⌘Z)'),
+      onAction: name => void this.action(name),
+    });
+    this.svg = this.root.querySelector('.exam-inline-canvas');
     this.picture = this.root.querySelector('.exam-inline-picture');
     this.toolbar = this.root.querySelector('.exam-inline-toolbar');
-    // 11-06 사용자: 종이 위에 도구만 붙이지 말고 「따로 창」 — 그림이 종이에서 떠올라 가운데 큰 창이 되고, 나머지 문서는 어둡게.
-    // 적용·닫기하면 줄어들며 제자리로. 창 = 머리줄(적용·닫기) · 왼쪽 다섯 도구 · 가운데 큰 그림 · 아래 속성 줄.
-    this.backdrop=document.createElement('div');this.backdrop.className='exam-inline-backdrop';
-    this.slot=document.createElement('div');this.slot.className='exam-inline-slot';
-    this.window=document.createElement('div');this.window.className='exam-inline-window';this.window.setAttribute('role','dialog');this.window.setAttribute('aria-modal','true');this.window.setAttribute('aria-label','그림 편집');
-    this.clip=this.root.querySelector('.exam-inline-clip');
-    this.window.append(this.heading,this.clip,this.toolbar);
-    this.root.prepend(this.backdrop,this.slot);this.root.append(this.window);
-    const font = this.field('font');
-    for (const item of TEXT_FONTS) font.add(new Option(item.label, item.css));
-    this.root.addEventListener('click', event => {
-      const action = event.target.closest('[data-inline-action]')?.dataset.inlineAction;
-      if (action) void this.action(action);
-    });
-    for (const field of this.root.querySelectorAll('[data-inline-field]')) field.addEventListener('change', () => this.changeField(field));
+    this.backdrop = this.root.querySelector('.exam-inline-backdrop');
+    this.slot = this.root.querySelector('.exam-inline-slot');
+    this.window = this.root.querySelector('.exam-inline-window');
+    this.clip = this.root.querySelector('.exam-inline-clip');
+    for (const field of this.root.querySelectorAll('[data-inline-field]')) {
+      field.addEventListener('change', () => this.changeField(field.dataset.inlineField, field.value));
+    }
     // 11-29: 내용 칸에 들어가 있는 동안만 그 아래에 작은 수식 입력기(미리보기·자주 쓰는 단추). 단추로 바꾸면 바로 반영.
     { const text=this.field('text');
       text.addEventListener('focus',()=>{ if(this.formulaInput)return;
         this.formulaInput=attachFormulaInput(text,{mode:'compact',mirror:false,host:this.window,anchor:()=>text.getBoundingClientRect(),
-          preview:()=>({fontFamily:this.selectedLabel()?.fontFamily || DEFAULT_TEXT_FONT}),onChange:()=>this.changeField(text)}); });
+          preview:()=>({fontFamily:this.selectedLabel()?.fontFamily || DEFAULT_TEXT_FONT}),onChange:()=>this.changeField('text', text.value)}); });
       text.addEventListener('blur',()=>{ this.formulaInput?.destroy();this.formulaInput=null; }); }
     // 11-14 3차 39: 5E_image처럼 점을 찍거나 끝점을 끌 때 확대경(그림+라벨만 확대, 손잡이는 빼고).
     this.sceneId=`exam-inline-scene-${crypto.randomUUID()}`;
@@ -116,29 +85,21 @@ export class ExamInlineEditor {
     });
   }
   field(name) { return this.root.querySelector(`[data-inline-field="${name}"]`); }
-  syncTools() { for (const [action, mode] of [['add-label','label'],['add-leader','leader']]) this.button(action).setAttribute('aria-pressed', String(this.mode===mode)); }
   button(name) { return this.root.querySelector(`[data-inline-action="${name}"]`); }
   get active() { return !this.root.hidden; }
   open(session) {
     this.close();this.session = session;this.labels = copy(session.labels);this.bounds = copy(session.bounds);
     this.root.dataset.simple = String(!!session.simple);
-    // 11-06: 두 번 누르기로 열어도 다섯 도구를 모두 보인다(예전 「간단 편집」은 라벨 글자만 고쳤다).
-    this.root.querySelector('.exam-edit-badge').textContent = session.graph ? '그래프 그림 편집 중' : '그림 편집 중';
-    this.root.querySelector('[data-inline-restore-label]').textContent = session.graph ? '그래프 편집' : '복원';
-    // 11-11: 그래프 그림이면 눌러야 할 단추(그래프 편집)를 눈에 띄게.
-    this.button('restore').classList.toggle('is-suggested', !!session.graph);
-    this.button('restore').title = session.graph ? '그래프 창에서 이 그래프 객체를 고칩니다' : '그림 속 그래프를 고칠 수 있는 그래프 객체로 되살립니다 — 그래프 창에서 원본을 깔고 맞춥니다';
-    this.button('revert').hidden = !session.restored;
-    this.busy=false;this.root.querySelectorAll('button,input,textarea,select').forEach(control=>control.disabled=false);
+    this.busy = false;
     this.selected = this.labels[0]?.id;this.undo = [];this.redo = [];this.mode = null;this.lastPress=null;this.root.hidden = false;
-    this.root.querySelector('.exam-inline-recovery').hidden=!session.recovery;
     this.position();this.render();this.liftIn();
     this.stopPosition=session.bridge.watchView(()=>this.position());
     this.resizeObserver=new ResizeObserver(()=>this.position());this.resizeObserver.observe(this.toolbar);
     this.svg.focus({preventScroll:true});
   }
   close() {
-    this.magnifier?.hide();this.inPlace?.remove();this.inPlace=null;
+    this.magnifier?.hide();
+    if (this.inPlace) { this.inPlace = null; this.renderControls(); }
     this.stopPosition?.();this.stopPosition=null;this.resizeObserver?.disconnect();
     if(this.session&&!this.root.hidden)this.settleBack();
     this.root.classList.remove('is-in');
@@ -197,7 +158,7 @@ export class ExamInlineEditor {
     const field=document.activeElement,label=this.selectedLabel();
     if(!this.active || !label || !field?.matches('[data-inline-field="text"]'))return;
     const current=label.contentMode==='formula' ? label.source || label.rawSource || '' : label.text || '';
-    if(field.value!==current)this.changeField(field);
+    if (field.value !== current) this.changeField('text', field.value);
   }
   remember(before = this.labels) {this.undo.push(copy(before));if(this.undo.length>100)this.undo.shift();this.redo=[];}
   publish() {
@@ -205,6 +166,11 @@ export class ExamInlineEditor {
   }
   selectedLabel() {return this.labels?.find(label => label.id === this.selected);}
   render() {
+    this.renderScene();
+    this.renderControls();
+  }
+  // 지시선 끝점을 끄는 동안은 SVG 장면만 갱신한다. 놓을 때 도구와 실행 취소 기록을 함께 갱신한다.
+  renderScene() {
     const b = this.bounds;this.svg.setAttribute('viewBox',`${b.x} ${b.y} ${b.w} ${b.h}`);this.svg.setAttribute('preserveAspectRatio','none');
     const image = el('image',{href:this.session.baseUrl,x:b.x,y:b.y,width:b.w,height:b.h,preserveAspectRatio:'none'});
     this.svg.replaceChildren(image);
@@ -246,40 +212,47 @@ export class ExamInlineEditor {
         handle.dataset.inlineHandle=name;handle.dataset.annotationId=label.id;this.svg.append(handle);
       }
     }
-    for (const name of ['text','font','size','stroke']) this.field(name).disabled=!label;
-    if (label) {
-      this.field('text').value=label.contentMode==='formula' ? label.source || label.rawSource || '' : label.text || '';
-      const family=label.fontFamily || DEFAULT_TEXT_FONT;
-      if (![...this.field('font').options].some(option=>option.value===family)) this.field('font').add(new Option('현재 글꼴',family));
-      this.field('font').value=family;this.field('size').value=Number(((label.labelSize || DEFAULT_TEXT_SIZE_MM)*72/25.4).toFixed(1));this.field('stroke').value=label.strokeWidth || .2;
-    } else this.field('text').value='';
-    this.button('delete').disabled=!label;this.button('elbow').disabled=!label || !!label.leaderRoutes?.length;
-    this.button('elbow').title=label?.leaderRoutes?.length ? '경로의 제어점을 직접 드래그하세요.' : '꺾임점 추가 또는 제거';
-    this.button('undo').disabled=!this.undo.length;this.button('redo').disabled=!this.redo.length;
-    this.root.querySelector('[data-inline-hint]').textContent=this.mode==='label' ? '그림에서 글자를 놓을 자리를 누르세요 · Esc 그만두기' : this.mode==='leader' ? (this.anchor ? (this.draftPts?.length>=2?'글자 자리를 누르거나 Enter로 끝내세요 · Esc 그만두기':'꺾일 곳이나 글자 자리를 누르세요 · Esc 그만두기') : '지시선이 가리킬 곳을 누르세요 · Esc 그만두기') : label ? '글자는 아래 칸에서 고치고, 라벨·지시선의 점은 끌어 옮깁니다' : '도구를 고르세요 · 글자를 두 번 누르면 바로 고칩니다';
-    this.syncTools();
-    this.svg.dataset.placing=String(!!this.mode);
   }
-  changeField(field) {
+  renderControls() {
+    const label = this.selectedLabel();
+    this.updateControls({
+      busy: this.busy,
+      graph: this.session.graph,
+      restored: this.session.restored,
+      recovery: this.session.recovery,
+      canUndo: !!this.undo.length,
+      canRedo: !!this.redo.length,
+      mode: this.mode,
+      points: this.draftPts?.length,
+      inPlace: this.inPlace,
+      label: label && {
+        text: label.contentMode === 'formula' ? label.source || label.rawSource || '' : label.text || '',
+        font: label.fontFamily || DEFAULT_TEXT_FONT,
+        size: Number(((label.labelSize || DEFAULT_TEXT_SIZE_MM) * 72 / 25.4).toFixed(1)),
+        stroke: label.strokeWidth || .2,
+        routed: !!label.leaderRoutes?.length,
+      },
+    });
+  }
+  changeField(name, value) {
     const label=this.selectedLabel();if(!label)return;
     this.remember();
-    const name=field.dataset.inlineField;
     if(name==='text') {
       if(hasLabelTypography(label)) {
-        Object.assign(label,reconcileLabelTypography(label,field.value));
+        Object.assign(label,reconcileLabelTypography(label,value));
         if(label.labelScriptStyles===undefined)delete label.labelScriptStyles;
-        label.labelStyleText=field.value;
+        label.labelStyleText=value;
       }
       // 11-29: 한글 수식·LaTeX으로 치면 수식으로 그린다(formula.js가 섞인 문법을 읽는다).
-      if(label.contentMode!=='formula' && !hasLabelTypography(label) && isFormulaInput(field.value)) {label.contentMode='formula';delete label.textRuns;}
-      if(label.contentMode==='formula') {label.source=field.value;label.rawSource=field.value;label.text=field.value;}
+      if(label.contentMode!=='formula' && !hasLabelTypography(label) && isFormulaInput(value)) {label.contentMode='formula';delete label.textRuns;}
+      if(label.contentMode==='formula') {label.source=value;label.rawSource=value;label.text=value;}
       else {
-        if(label.textRuns?.length){const draft={...label,fontSize:label.labelSize || DEFAULT_TEXT_SIZE_MM};syncDraftRunsToText(draft,field.value);label.textRuns=draft.textRuns;}
-        label.text=field.value;
+        if(label.textRuns?.length){const draft={...label,fontSize:label.labelSize || DEFAULT_TEXT_SIZE_MM};syncDraftRunsToText(draft,value);label.textRuns=draft.textRuns;}
+        label.text=value;
       }
     } else if(name==='font' || name==='size') {
-      const size=name==='size' ? Math.max(2,Math.min(200,Number(field.value)||10))*25.4/72 : label.labelSize || DEFAULT_TEXT_SIZE_MM;
-      const family=name==='font' ? field.value : label.fontFamily || DEFAULT_TEXT_FONT;
+      const size=name==='size' ? Math.max(2,Math.min(200,Number(value)||10))*25.4/72 : label.labelSize || DEFAULT_TEXT_SIZE_MM;
+      const family=name==='font' ? value : label.fontFamily || DEFAULT_TEXT_FONT;
       if(label.textRuns?.length) {
         const draft={...label,fontSize:label.labelSize || DEFAULT_TEXT_SIZE_MM};
         setDraftWholeTextStyle(draft,{fontFamily:family,fontSize:size,fontWeight:label.fontWeight || 'normal',italic:label.italic===true,letterSpacing:label.letterSpacing});
@@ -288,7 +261,7 @@ export class ExamInlineEditor {
       label.fontFamily=family;label.labelSize=size;
       if(name==='font' && hasLabelTypography(label))label.labelFontOverride=true;
     }
-    else if(name==='stroke')label.strokeWidth=Math.max(.05,Math.min(5,Number(field.value)||.2));
+    else if(name==='stroke')label.strokeWidth=Math.max(.05,Math.min(5,Number(value)||.2));
     this.render();this.publish();
   }
   pointerDown(event) {
@@ -321,20 +294,32 @@ export class ExamInlineEditor {
     this.labels.push(label);this.selected=label.id;this.mode=null;this.anchor=null;this.draftPts=[];this.hover=null;this.render();this.openInPlace(label);
   }
   // 그림 위 그 자리에서 글자 쓰기(5E_image 라벨 편집과 같은 느낌). Enter 끝, ⇧Enter 줄바꿈, Esc 그만두기 — 비어 있으면 그 라벨을 지운다.
-  openInPlace(label){
-    this.inPlace?.remove();const ctm=this.svg.getScreenCTM();if(!ctm)return;
-    const at=new DOMPoint(label.p2.x,label.p2.y).matrixTransform(ctm),px=Math.max(11,(label.labelSize||DEFAULT_TEXT_SIZE_MM)*ctm.a*0.95);
-    const box=document.createElement('textarea');box.className='exam-inline-inplace';box.rows=1;box.setAttribute('aria-label','라벨 글자');
-    Object.assign(box.style,{position:'fixed',left:`${at.x}px`,top:`${at.y}px`,transform:'translate(-50%,-50%)',zIndex:'2000',minWidth:'3em',fontSize:`${px}px`,lineHeight:'1.2',padding:'1px 4px',border:'1.5px solid #6ba4f8',borderRadius:'4px',background:'rgba(255,255,255,.96)',color:'#111',resize:'none',outline:'none',fontFamily:'inherit',textAlign:'center'});
-    const fit=()=>{box.style.width=`${Math.max(3,[...box.value.split('\n')].reduce((m,l)=>Math.max(m,l.length),0)+1.5)}em`;box.style.height='auto';box.style.height=`${box.scrollHeight}px`;};
-    let done=false;const finish=save=>{if(done)return;done=true;const value=box.value.trim()?box.value:'';box.remove();this.inPlace=null;
-      if(!save||!value){this.labels=this.labels.filter(l=>l.id!==label.id);this.selected=null;this.undo.pop?.();this.render();this.publish();return;}
-      this.selected=label.id;this.render();const f=this.field('text');f.value=value;this.changeField(f);this.svg.focus({preventScroll:true});};
-    box.addEventListener('input',fit);box.addEventListener('keydown',e=>{e.stopPropagation();if(e.isComposing||e.keyCode===229)return;if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();finish(true);}else if(e.key==='Escape'){e.preventDefault();finish(false);}});
-    box.addEventListener('blur',()=>finish(true));document.body.append(box);this.inPlace=box;fit();box.focus();
+  openInPlace(label) {
+    const ctm = this.svg.getScreenCTM();
+    if (!ctm) return;
+    const at = new DOMPoint(label.p2.x, label.p2.y).matrixTransform(ctm);
+    this.inPlace = {
+      x: at.x, y: at.y, size: Math.max(11, (label.labelSize || DEFAULT_TEXT_SIZE_MM) * ctm.a * .95),
+      finish: value => {
+        if (!this.inPlace) return;
+        this.inPlace = null;
+        if (!value) {
+          this.labels = this.labels.filter(item => item.id !== label.id);
+          this.selected = null;
+          this.undo.pop();
+          this.render();
+          this.publish();
+          return;
+        }
+        this.selected = label.id;
+        this.changeField('text', value);
+        this.svg.focus({ preventScroll: true });
+      },
+    };
+    this.renderControls();
   }
   pointerMove(event) {
-    if(this.mode==='leader'&&this.draftPts?.length&&!this.drag){const p=this.point(event),prev=this.draftPts.at(-1);this.hover=snapKey(event)?snapAngle(prev,p):p;this.render();this.magnifier?.move({x:event.clientX,y:event.clientY});return;}
+    if(this.mode==='leader'&&this.draftPts?.length&&!this.drag){const p=this.point(event),prev=this.draftPts.at(-1);this.hover=snapKey(event)?snapAngle(prev,p):p;this.renderScene();this.magnifier?.move({x:event.clientX,y:event.clientY});return;}
     if(this.busy || !this.drag || event.pointerId!==this.drag.pointerId)return;
     const point=this.point(event),label=this.selectedLabel(),before=this.drag.before.find(l=>l.id===label.id),name=this.drag.handle;
     const dx=point.x-this.drag.start.x,dy=point.y-this.drag.start.y;
@@ -354,7 +339,7 @@ export class ExamInlineEditor {
         for (const route of label.leaderRoutes) if (route.attachment==='label') {route.start.x+=dx;route.start.y+=dy;}
       }
       label.p1=copy(label.leaderRoutes[0].target);
-      this.render();return;
+      this.renderScene();return;
     }
     const key=name.startsWith('extra-') ? null : name;
     const p=key ? before[key] : before.extraAnchors[Number(name.slice(6))];
@@ -364,7 +349,7 @@ export class ExamInlineEditor {
     if (key && snapKey(event)) {const other=key==='p1'?(before.elbow||before.p2):key==='p2'?(before.elbow||before.p1):key==='elbow'?before.p1:null;if(other&&!(other.x===p.x&&other.y===p.y))moved=snapAngle(other,moved);}
     if (key) label[key]=moved;else label.extraAnchors[Number(name.slice(6))]=moved;
     if(name==='p2' && before.p1.x===before.p2.x && before.p1.y===before.p2.y)label.p1=copy(moved);
-    this.render();
+    this.renderScene();
   }
   pointerUp(event) {
     if(!this.drag || event.pointerId!==this.drag.pointerId)return;
@@ -380,36 +365,8 @@ export class ExamInlineEditor {
       // 지운 라벨을 되돌리면 다시 골라 둔다(글자 칸이 비지 않게).
       if(!this.labels.some(l=>l.id===this.selected))this.selected=this.labels.some(l=>l.id===this.lastDeleted)?this.lastDeleted:this.labels[0]?.id;this.render();this.publish();return;}
     this.flush();this.busy=true;
-    this.root.querySelectorAll('button,input,textarea,select').forEach(control=>control.disabled=true);
+    this.renderControls();
     try {await this.options.onAction(name);} catch(error) {this.options.onError?.(error);}
-    finally {this.busy=false;if(this.active){this.root.querySelectorAll('button,input,textarea,select').forEach(control=>control.disabled=false);this.render();}}
+    finally { this.busy = false; if (this.active) this.render(); }
   }
-}
-
-export function chooseInlineCrop({sourceUrl,fullBounds,initialBounds}) {
-  return new Promise(resolve => {
-    const dialog=document.createElement('dialog');dialog.id='exam-inline-crop-dialog';
-    dialog.innerHTML='<strong>보낼 영역 조정</strong><p>기존 테두리를 이동하거나 모서리를 드래그하세요. 바깥에서 드래그하면 새 영역을 지정합니다.</p><svg aria-label="보낼 영역" tabindex="0"></svg><div><button type="button" data-crop-cancel>취소</button><button type="button" data-crop-confirm class="exam-primary">확인</button></div>';
-    const svg=dialog.querySelector('svg');svg.setAttribute('viewBox',`${fullBounds.x} ${fullBounds.y} ${fullBounds.w} ${fullBounds.h}`);
-    svg.append(el('image',{href:sourceUrl,x:fullBounds.x,y:fullBounds.y,width:fullBounds.w,height:fullBounds.h}));
-    const group=el('g');svg.append(group);let bounds=copy(initialBounds),drag;
-    const point=event=>{const p=new DOMPoint(event.clientX,event.clientY).matrixTransform(svg.getScreenCTM().inverse());return{x:Math.max(fullBounds.x,Math.min(fullBounds.x+fullBounds.w,p.x)),y:Math.max(fullBounds.y,Math.min(fullBounds.y+fullBounds.h,p.y))};};
-    const draw=()=>{
-      const b=bounds;group.replaceChildren(el('rect',{x:b.x,y:b.y,width:b.w,height:b.h,fill:'#6ba4f80a',stroke:'#6ba4f8','stroke-width':2,'vector-effect':'non-scaling-stroke','data-crop-handle':'move'}));
-      for(const [name,x,y]of[['nw',b.x,b.y],['ne',b.x+b.w,b.y],['sw',b.x,b.y+b.h],['se',b.x+b.w,b.y+b.h]])group.append(el('circle',{cx:x,cy:y,r:fullBounds.w/120,fill:'white',stroke:'#6ba4f8','stroke-width':1.5,'vector-effect':'non-scaling-stroke','data-crop-handle':name}));
-      dialog.querySelector('[data-crop-confirm]').disabled=b.w<.1||b.h<.1;
-    };
-    svg.addEventListener('pointerdown',event=>{event.preventDefault();drag={start:point(event),before:copy(bounds),kind:event.target.dataset.cropHandle || 'new'};svg.setPointerCapture(event.pointerId);});
-    svg.addEventListener('pointermove',event=>{
-      if(!drag)return;const p=point(event),a=drag.start,b=drag.before;
-      if(drag.kind==='move')bounds={...b,x:Math.max(fullBounds.x,Math.min(fullBounds.x+fullBounds.w-b.w,b.x+p.x-a.x)),y:Math.max(fullBounds.y,Math.min(fullBounds.y+fullBounds.h-b.h,b.y+p.y-a.y))};
-      else {const anchor=drag.kind==='new'?a:{x:drag.kind.endsWith('w')?b.x+b.w:b.x,y:drag.kind.startsWith('n')?b.y+b.h:b.y};bounds={x:Math.min(anchor.x,p.x),y:Math.min(anchor.y,p.y),w:Math.abs(anchor.x-p.x),h:Math.abs(anchor.y-p.y)};}
-      draw();
-    });
-    svg.addEventListener('pointerup',()=>{drag=null;});svg.addEventListener('pointercancel',()=>{drag=null;});
-    const finish=value=>{dialog.close();dialog.remove();resolve(value);};
-    dialog.querySelector('[data-crop-cancel]').onclick=()=>finish(null);dialog.querySelector('[data-crop-confirm]').onclick=()=>finish(copy(bounds));
-    dialog.addEventListener('cancel',event=>{event.preventDefault();finish(null);});
-    document.body.append(dialog);draw();dialog.showModal();
-  });
 }

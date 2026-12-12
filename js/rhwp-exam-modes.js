@@ -6,15 +6,15 @@ import { applyTableAlignment, applyHangingIndent } from './rhwp-exam-table-contr
 import { releaseIndent, fitCellPicture, centerPicturesInCells, picturesToGrid, fitTableToColumn, renumberQuestions, relayoutChoices, checkLayout, questionBlocks, moveQuestion, splitQuestions, duplicateQuestion, deleteQuestion, fitWideObjects, keepQuestionsWhole, allQuestionBlocks, fillColumns, CHOICE_COMBOS, insertChoiceCombo, questionRegion, moveQuestionTo, findFrameOverlaps, fixFrameOverlaps } from './rhwp-exam-layout-tools.js?v=1.7.0-four-session-integration';
 import { showConfirm } from './ui-dialogs.js?v=1.7.0-four-session-integration';
 import { safeSvg } from '../assets/exampool/sheet/svg-safe.js?v=1.7.0-four-session-integration';
-import { installExamMarks, marksButtonHtml, marksEnabled, setMarksEnabled } from './rhwp-exam-marks.js?v=1.7.0-four-session-integration';
+import { installExamMarks, marksEnabled, setMarksEnabled } from './rhwp-exam-marks.js?v=1.7.0-four-session-integration';
 // ExamPool 조판 엔진은 무거워서(exam-build·native-hwpx) 「ExamPool 시험지 열기」를 누를 때만 불러온다.
 const examPoolOpen = () => import('./rhwp-exam-exampool-open.js?v=1.7.0-four-session-integration');
 import { applyScienceScripts, fixUnitGaps } from './rhwp-exam-science-text.js?v=1.7.0-four-session-integration';
 import { insertExamHeader, setQuestionSpacing, extraChecks, BOX_PRESETS, insertBox, insertAnswerLines, insertRubric, setColumns, setPaper, STEMS, shadeHeaderRow, PAGE_NUMBER_STYLES, insertPageNumbers, unifyQuestionFonts, fitEquationSizes, underlineNegativeWords, examSummary, insertRunningHeader, pickQuestionsCopy, TABLE_PRESETS, insertTablePreset } from './rhwp-exam-worksheet.js?v=1.7.0-four-session-integration';
-import { inspectorMarkup, leftToolsMarkup, installInspector, installLeftTools } from './rhwp-exam-inspector.js?v=1.7.0-four-session-integration';
+import { installInspector, installLeftTools } from './rhwp-exam-inspector.js?v=1.7.0-four-session-integration';
+import { mountHwpModes, mountHwpOutline, mountHwpPopover } from './generated/editors.js?v=1.7.0-four-session-integration';
 import { SYMBOL_ROW, SYMBOL_TABS, SYMBOL_CHUNKS, symbolCells, recentSymbols, rememberSymbol } from './rhwp-exam-symbols.js?v=1.7.0-four-session-integration';
 
-const MODE_KEY = '5e.hwp.toolMode';
 // 문서의 모든 쪽을 엔진 SVG로 그려 숨은 틀에서 인쇄 창을 연다(portable 글자 폭 — 화면용 보조 측정이 켜져 있으면 SVG 그리기가 거부됨).
 export async function printNativePages(bridge, ctx, pdf) {
   try { await printNativePagesNow(bridge, ctx, pdf); } catch (error) { ctx.message(`인쇄 창을 열지 못했습니다: ${error.message}`); }
@@ -48,12 +48,9 @@ async function printNativePagesNow(bridge, ctx, pdf) {
   setTimeout(() => frame.remove(), 60000);
   ctx.message(`${count}쪽 인쇄 창을 열었습니다${pdf ? ' · 인쇄 창에서 「PDF로 저장」을 고르세요' : ''}.`);
 }
-const MODES = [['basic', '기본', '한글 리본 그대로(모든 기능)'], ['focus', '집중', '시험지·학습지에 필요한 것만 + 팔레트'], ['none', '없음', '도구 없이 종이만']];
-const LINE_SPACINGS = [100, 130, 150, 160, 180, 200, 250];
 const HIGHLIGHT = '#fff176';
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-// 단추: [표시(HTML), 설명, 실행] 또는 '|'(나눔줄). 실행은 (ctx, button) => 결과.
+// 단추: [표시, 설명, 실행] 또는 '|'(나눔줄). 실행은 (ctx, button) => 결과.
 function focusTabs(ctx) {
   const cmd = action => () => ctx.command(action);
   const tool = (key, arg) => () => ctx.palette?.tool(key, arg);
@@ -61,19 +58,19 @@ function focusTabs(ctx) {
   return {
     text: [
       ['font'], ['size'], '|',
-      ['<b>가</b>', '굵게 (⌘B)', cmd('format:bold')], ['<i>가</i>', '기울임 (⌘I)', cmd('format:italic')], ['<u>가</u>', '밑줄 (⌘U)', cmd('format:underline')],
-      ['x<sup>2</sup>', '위 첨자 (Alt+Shift+P)', cmd('format:superscript')], ['x<sub>2</sub>', '아래 첨자 (Alt+Shift+S)', cmd('format:subscript')],
+      ['가', '굵게 (⌘B)', cmd('format:bold')], ['가', '기울임 (⌘I)', cmd('format:italic')], ['가', '밑줄 (⌘U)', cmd('format:underline')],
+      ['x²', '위 첨자 (Alt+Shift+P)', cmd('format:superscript')], ['x₂', '아래 첨자 (Alt+Shift+S)', cmd('format:subscript')],
       ['H₂O 첨자', '문서 전체 화학식·이온·단위에 첨자 자동(H2O→H₂O, Fe3+→Fe³⁺, m/s2→m/s², S1→S₁) — 글자는 그대로', doc(b => { const n = applyScienceScripts(b); ctx.message(n ? `첨자 ${n}곳을 입혔습니다(실행 취소 ⌘Z).` : '첨자를 입힐 화학식·단위를 찾지 못했습니다.'); })], '|',
-      ['자간<span class="t">−</span>', '자간 줄이기 (Alt+Shift+N)', cmd('format:char-spacing-decrease')], ['자간<span class="t">+</span>', '자간 늘리기 (Alt+Shift+W)', cmd('format:char-spacing-increase')],
+      ['자간−', '자간 줄이기 (Alt+Shift+N)', cmd('format:char-spacing-decrease')], ['자간+', '자간 늘리기 (Alt+Shift+W)', cmd('format:char-spacing-increase')],
       ['⇥| 한 줄', '한 줄 맞춤: 줄 끝에 넘친 한두 글자를 자간으로 줄 안에 넣기 (팔레트 자간 맞춤)', tool('spacing_fit')], '|',
-      ['형광펜', '고른 글자에 형광펜', () => ctx.highlight(HIGHLIGHT)], ['형광펜<span class="t">×</span>', '형광펜 지우기', () => ctx.highlight('#ffffff')],
+      ['형광펜', '고른 글자에 형광펜', () => ctx.highlight(HIGHLIGHT)], ['형광펜×', '형광펜 지우기', () => ctx.highlight('#ffffff')],
       ['모양 복사', '모양 복사·적용 (Alt+C)', cmd('edit:format-copy')],
     ],
     para: [
       ['왼쪽', '왼쪽 정렬', cmd('format:align-left')], ['가운데', '가운데 정렬', cmd('format:align-center')], ['양쪽', '양쪽 정렬', cmd('format:align-justify')],
       ['spacing'],
-      ['문단↑<span class="t">+</span>', '문단 위 간격 2pt 늘리기', () => ctx.paraSpacing('spacingBefore', 2)], ['문단↑<span class="t">−</span>', '문단 위 간격 2pt 줄이기', () => ctx.paraSpacing('spacingBefore', -2)],
-      ['문단↓<span class="t">+</span>', '문단 아래 간격 2pt 늘리기', () => ctx.paraSpacing('spacingAfter', 2)], ['문단↓<span class="t">−</span>', '문단 아래 간격 2pt 줄이기', () => ctx.paraSpacing('spacingAfter', -2)],
+      ['문단↑+', '문단 위 간격 2pt 늘리기', () => ctx.paraSpacing('spacingBefore', 2)], ['문단↑−', '문단 위 간격 2pt 줄이기', () => ctx.paraSpacing('spacingBefore', -2)],
+      ['문단↓+', '문단 아래 간격 2pt 늘리기', () => ctx.paraSpacing('spacingAfter', 2)], ['문단↓−', '문단 아래 간격 2pt 줄이기', () => ctx.paraSpacing('spacingAfter', -2)],
       ['내어쓰기', '빠른 내어쓰기: 커서 앞 글자 폭만큼 둘째 줄부터 들여 맞춤 (Shift+Tab)', doc(b => { if (!applyHangingIndent(b)) throw new Error('이 줄에는 내어 쓸 앞부분이 없습니다. 「ㄱ.」「①」 같은 이름표가 있는 줄이나, 맞출 글자 뒤에 커서를 두세요.'); })],
       ['들여쓰기', '첫 줄 들여쓰기 한 글자 (Ctrl+F6)', cmd('para:indent-in')], ['¶', '조판 부호 보기 켜기·끄기', cmd('view:ctrl-mark')],
     ],
@@ -153,63 +150,23 @@ const MORE = {
 
 export function installExamModes(panel, services) {
   const { getBridge, message, run } = services;
-  let mode = (() => { try { return localStorage.getItem(MODE_KEY); } catch { return null; } })();
-  if (!MODES.some(([m]) => m === mode)) mode = 'focus';
-  let syncTimer = 0;
+  // React가 만든 고정 위치에 붙여 문서 iframe과 그림 목록을 옮기지 않는다.
+  const bar = panel.querySelector('.exam-inspector');
+  const leftTools = panel.querySelector('.exam-left-tools');
+  const onMarks = () => setMarksEnabled(!marksEnabled());
+  const modes = mountHwpModes(panel.querySelector('.exam-mode-host'), {
+    panel, body: panel.querySelector('.exam-body'), inspector: bar, tools: leftTools,
+    keyLabel: appKeyLabel, marks: marksEnabled(), onMode: setMode, onMarks,
+  });
 
-  // ── 맨 위 줄: 모드 고르기 ──
-  const modes = document.createElement('span');
-  modes.className = 'exam-modes'; modes.setAttribute('role', 'group'); modes.setAttribute('aria-label', '도구 모드');
-  modes.innerHTML = MODES.map(([m, label, tip], i) => `<button type="button" data-exam-mode="${m}" aria-pressed="false" title="${esc(tip)} (${appKeyLabel(i + 4)})">${label}</button>`).join('');
-  const actionsNav = panel.querySelector('.exam-actions');
-  const sep = document.createElement('span'); sep.className = 'exam-top-sep exam-modes-sep'; sep.setAttribute('aria-hidden', 'true');
-  actionsNav.before(sep, modes);
-
-  // ── 집중 도구 줄 ──
-  const bar = document.createElement('div');
-  bar.className = 'exam-focusbar'; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', '집중 편집 도구');
-  // 10-23 지적 11: 위쪽 도구 줄 → 오른쪽 인스펙터(한글에 있는 기능: 글자·문단·표·그림, 고른 대상에 따라 바뀜).
-  // 5E 기능(문항·학습지·판짜기)은 왼쪽 칸 맨 위로 옮겼다(leftTools). 아래쪽: 조판 부호·기호·양식 저장·점검.
-  // 10-23 다시 하기: 시안 hwp-inspector.html 그대로 — 글자·문단 / 표 / 그림 / 쪽 네 칸, 이름 + 값 칸(−/값/+) 줄, 맨 아래 문자표·조판 부호.
-  bar.classList.add('exam-inspector'); bar.setAttribute('aria-label', '인스펙터 — 고른 글·표·그림·쪽 설정');
-  bar.innerHTML = inspectorMarkup();
-  // 도구 줄은 문서 쪽 열 맨 위(왼쪽 칸 옆). 시험지 iframe(#exam-studio)은 옮기지 않는다 — 옮기면 다시 읽힌다.
-  panel.querySelector('#exam-studio').after(bar);
-  // 왼쪽 칸 맨 위: 5E 기능(새 시험지 · 모드 · 내용 넣기 · 자동 다듬기 · 모드 도구 · 문서의 그림 · 점검·양식 저장)
-  const leftTools = document.createElement('section');
-  leftTools.className = 'exam-left-tools'; leftTools.setAttribute('aria-label', '5E 기능');
-  leftTools.innerHTML = leftToolsMarkup();
-  panel.querySelector('.exam-sidebar .exam-header').after(leftTools);
-  // 좁은 화면(900px 이하): 인스펙터는 오른쪽에서 밀어 여는 서랍 — 오른쪽 가장자리 「도구」로 열고 닫는다.
-  const inspToggle = document.createElement('button');
-  inspToggle.type = 'button'; inspToggle.className = 'exam-insp-toggle'; inspToggle.textContent = '도구'; inspToggle.setAttribute('aria-expanded', 'false'); inspToggle.title = '인스펙터(글자·문단·표·그림·쪽) 열기·닫기';
-  inspToggle.addEventListener('click', () => { const open = !panel.classList.contains('insp-open'); panel.classList.toggle('insp-open', open); inspToggle.setAttribute('aria-expanded', String(open)); inspToggle.textContent = open ? '닫기' : '도구'; });
-  panel.querySelector('.exam-body').append(inspToggle);
-  const peek = document.createElement('button');
-  peek.type = 'button'; peek.className = 'exam-peek'; peek.hidden = true; peek.textContent = '☰ 도구 보기';
-  peek.title = `집중 모드로 돌아가기 (${appKeyLabel(5)})`;
-  panel.querySelector('.exam-body').append(peek);
-
-  // ── 떠 있는 창(기호·점검) ──
-  const pop = document.createElement('div');
-  pop.className = 'exam-pop'; pop.hidden = true; pop.setAttribute('role', 'dialog');
-  panel.append(pop);
-  const closePop = () => { pop.hidden = true; pop.innerHTML = ''; };
+  const pop = panel.querySelector('.exam-pop');
+  const renderPop = mountHwpPopover(pop);
+  const closePop = () => { pop.hidden = true; renderPop(null); };
+  const submit = action => { closePop(); void run(action); };
 
   // 1.7.1 B6: 편집기는 떴는데 문서가 없으면 code를 붙여 던진다 — 5E_hwp가 파일 메뉴(새 시험지·열기)를 펼친다.
   const bridgeOrThrow = () => { const b = getBridge(); if (!b) throw new Error('시험지 편집기를 준비하는 중입니다. 잠시 뒤 다시 누르세요.'); if (!b.input) throw Object.assign(new Error('먼저 시험지를 여세요.'), { code: 'no-document' }); return b; };
   // 조판 부호(빨간 V·초록 선·투명 표 선) — 기본 꺼짐, 필요할 때만 켜고 끈다. 편집기가 새로 뜨면 다시 붙인다.
-  const topMarksButton = document.createElement('button');
-  topMarksButton.type = 'button';
-  topMarksButton.className = 'exam-marks-top';
-  topMarksButton.dataset.examMarks = '';
-  topMarksButton.setAttribute('aria-pressed', String(marksEnabled()));
-  topMarksButton.title = '조판 보조 표시 켜기·끄기 (⌥⌘8) — 고정 띄어쓰기(빨간 V)·내어쓰기 기준선(초록 선)·투명 표 테두리';
-  topMarksButton.innerHTML = '조판 부호';
-  topMarksButton.style.cssText = 'height:28px;padding:0 10px;border-radius:7px;border:1px solid var(--exam-line,#d0d7de);background:transparent;color:inherit;font:500 12px/1 var(--font-sans,sans-serif);cursor:pointer;margin-left:6px;';
-  // 12-08: 위쪽 「겹침 정리」 단추는 뺐다 — 조판 점검 결과의 「겹친 본문 바로 내리기」와 같은 일(덜어내기).
-  modes.after(topMarksButton);
-  const marksButtons = () => [...panel.querySelectorAll('[data-exam-marks]')];
   const applyTransparentBorders = on => {
     const b = getBridge();
     if (!b?.wasm?.doc || typeof b.wasm.setShowTransparentBorders !== 'function') return;
@@ -221,39 +178,35 @@ export function installExamModes(panel, services) {
     } catch {}
   };
   const syncMarksButton = on => {
-    for (const btn of marksButtons()) {
-      btn.setAttribute('aria-pressed', String(on));
-      if (btn === topMarksButton) {
-        btn.style.background = on ? 'rgba(37,99,235,0.12)' : 'transparent';
-        btn.style.borderColor = on ? 'rgba(37,99,235,0.45)' : 'var(--exam-line,#d0d7de)';
-        btn.style.color = on ? '#1d4ed8' : 'inherit';
-      }
-    }
+    if (on === modes.marks) return;
+    modes.setMarks(on);
+    inspector.setMarks(on);
     applyTransparentBorders(on);
   };
-  syncMarksButton(marksEnabled());
   let marks = null, marksBridge = null;
   const attachMarks = () => { const b = getBridge(); if (!b?.input || b === marksBridge) return; marks?.dispose(); marksBridge = b; applyTransparentBorders(marksEnabled()); marks = installExamMarks(b, { onToggle: syncMarksButton, onIndent: (para, point) => openIndentMenu(para, point) }); };
   setInterval(attachMarks, 2500); attachMarks();
   // 11-06 사용자: 초록 선(내어쓰기 기준점)을 누르면 「들여쓰기 해제 / 이 문항 전체 해제」. ⌘Z로 되돌린다.
   function openIndentMenu(para, point) {
     pop.className = 'exam-pop exam-indentpop';
-    pop.innerHTML = `<div class="exam-pop-head">내어쓰기</div><button type="button" data-indent-release="para">들여쓰기 해제<small>이 문단만</small></button><button type="button" data-indent-release="question">이 문항 전체 해제<small>이 문항의 모든 문단·표 칸</small></button>`;
+    pop.dataset.kind = 'indent';
+    renderPop({
+      kind: 'indent',
+      onRelease(scope) {
+        submit(() => {
+          const n = releaseIndent(bridgeOrThrow(), para, scope);
+          ctx.message(n ? `내어쓰기 ${n}곳을 해제했습니다 · 실행 취소 ⌘Z` : '해제할 내어쓰기가 없습니다.');
+          refocus();
+        });
+      },
+    });
     pop.hidden = false;
     const p = panel.getBoundingClientRect(), w = pop.offsetWidth || 200, h = pop.offsetHeight || 120;
     pop.style.left = `${Math.round(Math.max(8, Math.min(point.x - p.left + 8, p.width - w - 8)))}px`;
     pop.style.top = `${Math.round(Math.max(8, Math.min(point.y - p.top + 8, p.height - h - 8)))}px`;
-    pop.dataset.indentPara = JSON.stringify(para);
     pop.querySelector('[data-indent-release]')?.focus();
   }
-  document.addEventListener('pointerdown', event => { if (!pop.hidden && pop.dataset.indentPara && !pop.contains(event.target)) { closePop(); delete pop.dataset.indentPara; } }, true);
-  pop.addEventListener('click', event => {
-    const button = event.target.closest('[data-indent-release]'); if (!button) return;
-    const para = JSON.parse(pop.dataset.indentPara || 'null'), scope = button.dataset.indentRelease; closePop(); delete pop.dataset.indentPara;
-    if (!para) return;
-    void run(() => { const n = releaseIndent(bridgeOrThrow(), para, scope); ctx.message(n ? `내어쓰기 ${n}곳을 해제했습니다 · 실행 취소 ⌘Z` : '해제할 내어쓰기가 없습니다.'); refocus(); });
-  });
-  for (const btn of marksButtons()) btn.addEventListener('click', () => { const on = !marksEnabled(); setMarksEnabled(on); syncMarksButton(on); });
+  document.addEventListener('pointerdown', event => { if (!pop.hidden && pop.dataset.kind === 'indent' && !pop.contains(event.target)) closePop(); }, true);
   window.addEventListener('5e:typeset-marks', event => syncMarksButton(event.detail?.on ?? marksEnabled()));
   const studio = () => getBridge()?.editor?.element?.contentDocument || null;
   const refocus = () => { try { getBridge()?.input?.focus?.(); } catch {} };
@@ -327,15 +280,22 @@ export function installExamModes(panel, services) {
 
   // 오른쪽 인스펙터·왼쪽 5E 칸 동작은 rhwp-exam-inspector.js(값 읽기·누르기). 인스펙터 칸 이름(text·table·pic·page)을 「더 보기」 목록 열쇠로 쓴다.
   let tab = 'text';
-  const inspector = installInspector(bar, { ctx, getBridge, run, studio, onPane: p => { tab = p; } });
-  const left = installLeftTools(leftTools, { ctx, run, focusTabs, palette: services.palette, actions: { newDocument: () => panel.querySelector('[data-exam-action="new"]')?.click() } });
-  bar.addEventListener('click', event => { const more = event.target.closest('[data-ei-more]'); if (more) openMore(more); });
-  leftTools.addEventListener('click', event => { const more = event.target.closest('[data-el-more]'); if (more) openMore(more, left.mode); });
+  const inspector = installInspector(bar, {
+    ctx, getBridge, run, studio, marks: modes.marks, onMarks, onMore: openMore, onFx, onPane: p => { tab = p; },
+  });
+  let sideTab = 'figs';
+  const left = installLeftTools(leftTools, {
+    ctx, run, focusTabs, palette: services.palette, onMore: openMore, onFx,
+    actions: { newDocument: () => panel.querySelector('[data-exam-action="new"]')?.click() },
+    onSideTab(next) { sideTab = next; if (next === 'outline') renderOutline(); },
+  });
+  const dock = panel.querySelector('.palette-dock');
+  if (dock) leftTools.querySelector('.el-palette-slot').append(dock);
   // 1.7.3 밤샘 점검: 아무것도 안 해도 0.5초마다 글자·문단(표 칸이면 표 5가지) 속성을 엔진에서 읽어 인스펙터를 다시 칠했다.
   // 문서 판·커서·고른 그림·칸·글꼴 목록이 그대로면 건너뛴다(누른 뒤의 sync는 각 단추가 따로 부른다).
   let idleSyncKey = '';
   setInterval(() => {
-    if (panel.hidden || mode !== 'focus') { idleSyncKey = ''; return; }
+    if (panel.hidden || modes.mode !== 'focus') { idleSyncKey = ''; return; }
     const b = getBridge();
     if (!b?.input || b.input.isComposing) return;
     inspector.follow();
@@ -347,16 +307,15 @@ export function installExamModes(panel, services) {
   // ── 기호 창 ──
   let symbolTab = Object.keys(SYMBOL_TABS)[0];
   function openSymbols(anchor) {
-    const cell = (s, cls = '') => `<button type="button" class="exam-sym ${cls}" data-exam-sym="${esc(s)}" title="${esc(s)}">${esc(s.startsWith('위첨자') ? s.slice(-1) + 'ˢᵘᵖ' : s)}</button>`;
-    const recent = recentSymbols();
-    const grid = symbolTab === '조각' ? SYMBOL_CHUNKS.map(s => cell(s, 'chunk')).join('') : symbolCells(SYMBOL_TABS[symbolTab]).map(c => cell(c.s, c.rare ? 'rare' : '')).join('');
     pop.className = 'exam-pop exam-sympop';
-    pop.innerHTML = `<div class="exam-pop-head">특수기호 <small>기출 3년 많이 쓴 순 · 누르면 커서 자리에 넣음</small></div>
-      <div class="exam-symrow">${SYMBOL_ROW.map(s => cell(s, s.length > 1 ? 'wide' : '')).join('')}</div>
-      ${recent.length ? `<div class="exam-symrecent"><span>최근</span>${recent.map(s => cell(s)).join('')}</div>` : ''}
-      <div class="exam-symtabs" role="tablist">${[...Object.keys(SYMBOL_TABS), '조각'].map(k => `<button type="button" role="tab" data-exam-symtab="${esc(k)}" aria-selected="${k === symbolTab}">${esc(k)}</button>`).join('')}<button type="button" data-exam-symmore title="예전 hwpPalette의 기호 425개·이름으로 찾기">전체 기호…</button></div>
-      <div class="exam-symgrid">${grid}</div>
-      <div class="exam-pop-foot">흐린 기호 = 3년 기출엔 드물지만 수업 자료용 · ＝～＋－는 평가원식 전각 · Esc로 닫기</div>`;
+    renderPop({
+      kind: 'symbols', tab: symbolTab, tabs: [...Object.keys(SYMBOL_TABS), '조각'],
+      row: SYMBOL_ROW, recent: recentSymbols(),
+      grid: symbolTab === '조각' ? SYMBOL_CHUNKS.map(s => ({ s })) : symbolCells(SYMBOL_TABS[symbolTab]),
+      onTab(next) { symbolTab = next; openSymbols(bar.querySelector('[data-exam-fx="symbols"]') || bar); },
+      onInsert(symbol) { void run(() => insertSymbol(symbol)); },
+      onMore() { closePop(); services.palette?.tool('manager', '특수기호'); },
+    });
     place(anchor);
   }
   function place(anchor) {
@@ -384,27 +343,12 @@ export function installExamModes(panel, services) {
     rememberSymbol(s);
     refocus();
   }
-  pop.addEventListener('click', event => {
-    const tabButton = event.target.closest('[data-exam-symtab]');
-    if (tabButton) { symbolTab = tabButton.dataset.examSymtab; openSymbols(bar.querySelector('[data-exam-fx="symbols"]') || bar); return; }
-    if (event.target.closest('[data-exam-symmore]')) { closePop(); services.palette?.tool('manager', '특수기호'); return; }
-    const sym = event.target.closest('[data-exam-sym]');
-    if (sym) { void run(() => insertSymbol(sym.dataset.examSym)); return; }
-    const more = event.target.closest('[data-exam-more]');
-    if (more) { const [, , action] = MORE[pop.dataset.moreKey][Number(more.dataset.examMore)]; closePop(); void run(async () => runMore(action)); return; }
-    const jump = event.target.closest('[data-exam-jump]');
-    if (jump) {
-      const issue = lastIssues[Number(jump.dataset.examJump)];
-      void run(async () => { const b = bridgeOrThrow(); b.input.cursor.moveTo(issue.at); b.input.updateCaret?.(); refocus(); });
-    }
-  });
   pop.addEventListener('mousedown', event => { if (!event.target.closest('input,select,textarea')) event.preventDefault(); }); // 누를 때 문서 커서를 잃지 않게(입력 칸은 예외)
 
   // ── 더 보기 창 ──
   // 「⋯ 더 보기」: 이 칸에서 값 칸으로 옮기지 않은 단추(모양 복사·형광펜 지우기·표 넣기·그림 나란히 등) + 자주 안 쓰는 한글 기능.
   const OLD = { text: ['text', 'para'], table: ['table'], pic: ['pic'], page: [] };
   const moreKey = () => tab === 'page' ? 'layout' : tab === 'pic' ? 'pic' : tab === 'table' ? 'table' : 'text';
-  let shownOldItems = [];
   function oldItems() { const all = focusTabs(ctx); return (OLD[tab] || []).flatMap(k => all[k]).filter(it => it !== '|' && it.length > 1); }
   function openMore(anchor, modeKey = '') {
     if (!pop.hidden && pop.dataset.kind === 'more') { closePop(); return; }
@@ -418,21 +362,23 @@ export function installExamModes(panel, services) {
     // 칸 안 모든 단추(이름·설명), 그리고 줄 이름과 짝지은 이름(「정렬」+「오른쪽」, 「장평」+「줄이기」)을 모은다.
     for (const b of paneRoot.querySelectorAll('button')) {
       if (b.closest('.exam-morepop') || b.matches('[data-ei-more]')) continue;
-      const names = [b.title, b.getAttribute('aria-label'), b.textContent].map(key).filter(Boolean);
+      const names = [b.title || b.dataset.tip, b.getAttribute('aria-label'), b.textContent].map(key).filter(Boolean);
       const label = key(b.closest('.ei-row')?.querySelector('label')?.textContent);
       for (const n of names) { shown.add(n); if (label) { shown.add(label + n); shown.add(n + label); } }
     }
     // 누를 때 칸이 바뀌어도(사파리는 누르는 순간 커서 칸으로 돌아감) 그릴 때의 목록으로 실행한다.
-    shownOldItems = modeKey ? [] : oldItems();
-    const olds = shownOldItems.map((item, i) => [item, i]).filter(([[label, tip]]) => !shown.has(key(tip)) && !shown.has(key(label)));
+    const commands = modeKey ? [] : oldItems();
+    const extra = MORE[pop.dataset.moreKey] || [];
+    const visible = list => list.map((item, i) => [item, i]).filter(([[label, tip]]) => modeKey || (!shown.has(key(tip)) && !shown.has(key(label))));
     pop.className = 'exam-pop exam-morepop';
     const names = { text: '글자·문단', table: '표', pic: '그림', page: '쪽', item: '문항', sheet: '학습지', layout: '판짜기' };
-    pop.innerHTML = `<div class="exam-pop-head">더 보기 <small>${esc(names[modeKey || tab] || '')}</small></div>
-      <div class="exam-morelist">${olds.map(([[label, tip], i]) => `<button type="button" data-exam-old="${i}" title="${esc(tip)}">${label}</button>`).join('')}${(MORE[pop.dataset.moreKey] || []).map((item, i) => [item, i]).filter(([[label, tip]]) => modeKey || (!shown.has(key(tip)) && !shown.has(key(label)))).map(([[label, tip], i]) => `<button type="button" data-exam-more="${i}" title="${esc(tip)}">${esc(label)}</button>`).join('')}</div>
-      <div class="exam-pop-foot">모든 기능은 「기본」 모드의 한글 리본에도 있습니다 · Esc로 닫기</div>`;
+    renderPop({
+      kind: 'more', title: names[modeKey || tab] || '', old: visible(commands), items: visible(extra),
+      onOld(index, button) { submit(async () => commands[index][2](ctx, button)); },
+      onMore(index) { submit(async () => runMore(extra[index][2])); },
+    });
     place(anchor);
   }
-  pop.addEventListener('click', event => { const old = event.target.closest('[data-exam-old]'); if (!old) return; const item = shownOldItems[Number(old.dataset.examOld)]; if (!item) return; closePop(); void run(async () => { await item[2](ctx, old); }); });
   function runMore(action) {
     if (action.startsWith('tool:')) return services.palette?.tool(action.slice(5));
     if (action === 'x:question-image') return ctx.questionImage(bridgeOrThrow());
@@ -444,229 +390,121 @@ export function installExamModes(panel, services) {
 
   // ── 작은 입력 창(시험지 머리·문항 간격) ──
   const HEADER_KEY = '5e.hwp.examHeader';
+  const formActions = {
+    header(form) {
+      try { localStorage.setItem(HEADER_KEY, JSON.stringify(form)); } catch {}
+      submit(async () => message(`시험지 머리 「${insertExamHeader(bridgeOrThrow(), form)}」를 넣었습니다.`));
+    },
+    stem: text => submit(async () => { await ctx.insertText(text); refocus(); }),
+    combo: i => submit(async () => { insertChoiceCombo(bridgeOrThrow(), i); refocus(); }),
+    pick: text => submit(async () => {
+      const r = pickQuestionsCopy(bridgeOrThrow(), text);
+      services.download(new Blob([r.bytes], { type: 'application/vnd.hancom.hwpx' }), `${documentBase()}-${r.numbers.length}문항.hwpx`);
+      message(`${r.numbers.join(', ')}번 문항 ${r.count}개만 남긴 사본을 내려받습니다(번호는 1부터 다시).`);
+    }),
+    runningHeader: text => submit(async () => {
+      const line = insertRunningHeader(bridgeOrThrow(), text);
+      message(line ? `모든 쪽 머리말을 「${line}」로 넣었습니다.` : '머리말 글을 지웠습니다.');
+    }),
+    pageNumber: style => submit(async () => message(`모든 쪽 아래에 쪽 번호(${insertPageNumbers(bridgeOrThrow(), style)})를 넣었습니다.`)),
+    paper: name => submit(async () => message(`용지를 ${setPaper(bridgeOrThrow(), name)}로 바꿨습니다.`)),
+    table: name => submit(async () => message(`「${insertTablePreset(bridgeOrThrow(), name)}」을 넣었습니다.`)),
+    box: title => submit(async () => message(`「${insertBox(bridgeOrThrow(), title)}」 상자를 넣었습니다. 아래 칸에 내용을 쓰세요.`)),
+    lines: n => submit(async () => message(`서술형 답란 ${insertAnswerLines(bridgeOrThrow(), n)}줄을 넣었습니다.`)),
+    spacing: pt => submit(async () => message(`문항 ${setQuestionSpacing(bridgeOrThrow(), pt)}곳의 위 간격을 ${pt}pt로 맞췄습니다.`)),
+  };
   function openForm(anchor, kind) {
     if (!pop.hidden && pop.dataset.kind === kind) { closePop(); return; }
     pop.dataset.kind = kind;
     pop.className = 'exam-pop exam-formpop';
-    if (kind === 'header') {
-      let saved = {}; try { saved = JSON.parse(localStorage.getItem(HEADER_KEY) || '{}'); } catch {}
-      pop.innerHTML = `<div class="exam-pop-head">시험지 머리 <small>문서 맨 앞에 넣음 · 다음에도 기억</small></div>
-        <label class="exam-field"><span>시험 이름</span><input data-exam-form="title" value="${esc(saved.title || '2026학년도 1학기 중간고사')}"></label>
-        <label class="exam-field"><span>과목</span><input data-exam-form="subject" value="${esc(saved.subject || '')}" placeholder="예: 통합과학"></label>
-        <label class="exam-field"><span>학년</span><input data-exam-form="grade" value="${esc(saved.grade || '')}" placeholder="예: 1" inputmode="numeric"></label>
-        <div class="exam-form-actions"><button type="button" data-exam-form-submit>넣기</button></div>`;
-    } else if (kind === 'box') {
-      pop.innerHTML = `<div class="exam-pop-head">상자 <small>커서 문단 뒤에 넣음</small></div>
-        <div class="exam-morelist">${BOX_PRESETS.map(([title]) => `<button type="button" data-exam-box="${esc(title)}">${esc(title)}</button>`).join('')}</div>
-        <div class="exam-pop-head exam-pop-sub">표 틀 <small>머리 줄 음영 · 커서 문단 뒤</small></div>
-        <div class="exam-morelist">${TABLE_PRESETS.map(([name]) => `<button type="button" data-exam-tpreset="${esc(name)}">${esc(name)}</button>`).join('')}</div>`;
-    } else if (kind === 'stem') {
-      pop.innerHTML = `<div class="exam-pop-head">자주 쓰는 발문 <small>누르면 커서 자리에 넣음</small></div>
-        <div class="exam-stemlist">${STEMS.map((t, i) => `<button type="button" data-exam-stem="${i}">${esc(t)}</button>`).join('')}</div>`;
-    } else if (kind === 'paper') {
-      pop.innerHTML = `<div class="exam-pop-head">용지 <small>여백·방향은 그대로</small></div>
-        <div class="exam-morelist exam-three">${['A4', 'B4', 'A3'].map(n => `<button type="button" data-exam-paper="${n}">${n}</button>`).join('')}</div>`;
-    } else if (kind === 'combo') {
-      pop.innerHTML = `<div class="exam-pop-head">조합 선지 <small>커서 줄 뒤에 5열로</small></div>
-        <div class="exam-stemlist">${CHOICE_COMBOS.map((c, i) => `<button type="button" data-exam-combo="${i}">${c.map((t, k) => `${'①②③④⑤'[k]} ${esc(t)}`).join('&nbsp;&nbsp;')}</button>`).join('')}</div>`;
-    } else if (kind === 'pick') {
-      pop.innerHTML = `<div class="exam-pop-head">고른 문항만 새 파일로 <small>오답·보충 학습지 · 지금 문서는 그대로</small></div>
-        <label class="exam-field"><span>문항 번호</span><input data-exam-pick placeholder="예: 3, 5, 7-9" inputmode="numeric" autocomplete="off"></label>
-        <div class="exam-form-actions"><button type="button" data-exam-pick-submit>내려받기</button></div>`;
-    } else if (kind === 'pagenum') {
-      let savedHeader = {}; try { savedHeader = JSON.parse(localStorage.getItem(HEADER_KEY) || '{}'); } catch {}
-      pop.innerHTML = `<div class="exam-pop-head">쪽 번호 <small>모든 쪽 아래 가운데</small></div>
-        <div class="exam-morelist exam-three">${Object.entries(PAGE_NUMBER_STYLES).map(([k, t]) => `<button type="button" data-exam-pagenum="${k}">${esc(t)}</button>`).join('')}</div>
-        <div class="exam-pop-head exam-pop-sub">머리말 <small>모든 쪽 위 가운데 한 줄(시험 이름 등) · 비우면 지움</small></div>
-        <label class="exam-field"><span>머리말</span><input data-exam-runhead value="${esc([savedHeader.title, savedHeader.subject].filter(Boolean).join(' '))}"></label>
-        <div class="exam-form-actions"><button type="button" data-exam-runhead-submit>머리말 넣기</button></div>`;
-    } else if (kind === 'lines') {
-      pop.innerHTML = `<div class="exam-pop-head">서술형 답란 <small>줄 수</small></div>
-        <div class="exam-morelist exam-three">${[3, 5, 8].map(n => `<button type="button" data-exam-lines="${n}">${n}줄</button>`).join('')}</div>`;
-    } else {
-      pop.innerHTML = `<div class="exam-pop-head">문항 간격 <small>두 번째 문항부터 문항 위 간격</small></div>
-        <div class="exam-morelist">${[6, 10, 14, 20, 28].map(pt => `<button type="button" data-exam-spacing="${pt}">${pt}pt</button>`).join('')}</div>`;
+    let header = {};
+    if (kind === 'header' || kind === 'pagenum') {
+      try { header = JSON.parse(localStorage.getItem(HEADER_KEY) || '{}') || {}; } catch {}
     }
+    renderPop({
+      kind, header, actions: formActions, boxes: BOX_PRESETS.map(([name]) => name), tables: TABLE_PRESETS.map(([name]) => name),
+      stems: STEMS, combos: CHOICE_COMBOS, styles: PAGE_NUMBER_STYLES,
+    });
     place(anchor);
-    pop.querySelector('input')?.focus();
+    // 작업 잠금 중에는 창이 inert다. 잠금이 풀린 뒤에도 같은 입력 칸이 있으면 초점을 보낸다.
+    const input = pop.querySelector('input');
+    if (input && pop.inert) requestAnimationFrame(() => { if (input.isConnected && !pop.hidden) input.focus(); });
+    else input?.focus();
   }
-  pop.addEventListener('click', event => {
-    if (event.target.closest('[data-exam-keepwhole]')) { closePop(); void run(async () => { const { moved, left } = keepQuestionsWhole(bridgeOrThrow()); message(`문항 ${moved}개를 다음 단(쪽)으로 넘겼습니다.${left ? ` 단보다 긴 문항 ${left}개는 그대로 두었습니다.` : ''}`); }); return; }
-    if (event.target.closest('[data-exam-fixneg]')) { closePop(); void run(async () => message(`발문의 부정 표현 ${underlineNegativeWords(bridgeOrThrow())}곳에 밑줄을 그었습니다.`)); return; }
-    if (event.target.closest('[data-exam-fixunit]')) { closePop(); void run(async () => message(`숫자와 단위 사이 ${fixUnitGaps(bridgeOrThrow())}곳을 띄어 썼습니다(실행 취소 ⌘Z).`)); return; }
-    if (event.target.closest('[data-exam-fixeq]')) { closePop(); void run(async () => message(`수식 ${fitEquationSizes(bridgeOrThrow())}개의 크기를 둘레 글자에 맞췄습니다.`)); return; }
-    if (event.target.closest('[data-exam-fixfont]')) { closePop(); void run(async () => message(`문항 ${unifyQuestionFonts(bridgeOrThrow())}개의 글꼴·크기를 대부분 문항에 맞췄습니다.`)); return; }
-    if (event.target.closest('[data-exam-fixoverlap]')) { closePop(); void run(async () => message(`머리 틀과 겹친 본문 ${fixFrameOverlaps(bridgeOrThrow())}곳을 아래로 내렸습니다(실행 취소 ⌘Z).`)); return; }
-    if (event.target.closest('[data-exam-fixwide]')) { closePop(); void run(async () => message(`넓은 그림·표 ${fitWideObjects(bridgeOrThrow())}개를 단 폭에 맞췄습니다.`)); return; }
-    const stem = event.target.closest('[data-exam-stem]');
-    if (stem) { const text = STEMS[Number(stem.dataset.examStem)]; closePop(); void run(async () => { await ctx.insertText(text); refocus(); }); return; }
-    const combo = event.target.closest('[data-exam-combo]');
-    if (combo) { const i = Number(combo.dataset.examCombo); closePop(); void run(async () => { insertChoiceCombo(bridgeOrThrow(), i); refocus(); }); return; }
-    if (event.target.closest('[data-exam-pick-submit]')) {
-      const text = pop.querySelector('[data-exam-pick]')?.value || '';
-      closePop(); void run(async () => { const r = pickQuestionsCopy(bridgeOrThrow(), text); services.download(new Blob([r.bytes], { type: 'application/vnd.hancom.hwpx' }), `${documentBase()}-${r.numbers.length}문항.hwpx`); message(`${r.numbers.join(', ')}번 문항 ${r.count}개만 남긴 사본을 내려받습니다(번호는 1부터 다시).`); }); return;
-    }
-    if (event.target.closest('[data-exam-runhead-submit]')) { const text = pop.querySelector('[data-exam-runhead]')?.value || ''; closePop(); void run(async () => { const line = insertRunningHeader(bridgeOrThrow(), text); message(line ? `모든 쪽 머리말을 「${line}」로 넣었습니다.` : '머리말 글을 지웠습니다.'); }); return; }
-    const pagenum = event.target.closest('[data-exam-pagenum]');
-    if (pagenum) { const style = pagenum.dataset.examPagenum; closePop(); void run(async () => message(`모든 쪽 아래에 쪽 번호(${insertPageNumbers(bridgeOrThrow(), style)})를 넣었습니다.`)); return; }
-    const paper = event.target.closest('[data-exam-paper]');
-    if (paper) { const name = paper.dataset.examPaper; closePop(); void run(async () => message(`용지를 ${setPaper(bridgeOrThrow(), name)}로 바꿨습니다.`)); return; }
-    const tpreset = event.target.closest('[data-exam-tpreset]');
-    if (tpreset) { const name = tpreset.dataset.examTpreset; closePop(); void run(async () => message(`「${insertTablePreset(bridgeOrThrow(), name)}」을 넣었습니다.`)); return; }
-    const box = event.target.closest('[data-exam-box]'), lineCount = event.target.closest('[data-exam-lines]');
-    if (box) { const title = box.dataset.examBox; closePop(); void run(async () => message(`「${insertBox(bridgeOrThrow(), title)}」 상자를 넣었습니다. 아래 칸에 내용을 쓰세요.`)); return; }
-    if (lineCount) { const n = Number(lineCount.dataset.examLines); closePop(); void run(async () => message(`서술형 답란 ${insertAnswerLines(bridgeOrThrow(), n)}줄을 넣었습니다.`)); return; }
-    const spacing = event.target.closest('[data-exam-spacing]');
-    if (spacing) { const pt = Number(spacing.dataset.examSpacing); closePop(); void run(async () => message(`문항 ${setQuestionSpacing(bridgeOrThrow(), pt)}곳의 위 간격을 ${pt}pt로 맞췄습니다.`)); return; }
-    if (event.target.closest('[data-exam-form-submit]')) {
-      const value = name => pop.querySelector(`[data-exam-form="${name}"]`)?.value || '';
-      const form = { title: value('title'), subject: value('subject'), grade: value('grade') };
-      try { localStorage.setItem(HEADER_KEY, JSON.stringify(form)); } catch {}
-      closePop(); void run(async () => message(`시험지 머리 「${insertExamHeader(bridgeOrThrow(), form)}」를 넣었습니다.`));
-    }
-  });
-  // 입력 칸에서 Enter = 그 창의 넣기 단추(한글 조합 중에는 무시).
-  pop.addEventListener('keydown', event => {
-    if (event.key !== 'Enter' || event.isComposing || event.target.tagName !== 'INPUT') return;
-    const submit = pop.querySelector('[data-exam-form-submit],[data-exam-pick-submit],[data-exam-runhead-submit]');
-    if (submit) { event.preventDefault(); submit.click(); }
-  });
 
   // ── 점검 창 ──
-  let lastIssues = [];
-  // 점검 결과에 맞는 「한 번에 고치기」 단추들
-  const FIXES = [
-    [/머리 틀과 본문 글자가 겹/, '<button type="button" data-exam-fixoverlap>겹친 본문 바로 내리기</button>'],
-    [/단 폭보다 넓습니다/, '<button type="button" data-exam-fixwide>넓은 그림·표 모두 단 폭에 맞추기</button>'],
-    [/경계에서 나뉩니다/, '<button type="button" data-exam-keepwhole>나뉜 문항 다음 단으로 넘기기</button>'],
-    [/글꼴이 다릅니다/, '<button type="button" data-exam-fixfont>문항 글꼴 맞추기</button>'],
-    [/수식 \d+개의 크기가/, '<button type="button" data-exam-fixeq>수식 크기 맞추기</button>'],
-    [/단위 사이 띄어쓰기가 빠진/, '<button type="button" data-exam-fixunit>숫자·단위 띄어 쓰기</button>'],
-    [/부정 표현 .*밑줄이 없습니다/, '<button type="button" data-exam-fixneg>부정 표현에 밑줄</button>'],
-  ];
-  const fixButtons = issues => { const html = FIXES.filter(([re]) => issues.some(issue => re.test(issue.text))).map(([, button]) => button).join(''); return html ? `<div class="exam-form-actions">${html}</div>` : ''; };
+  const fixes = {
+    keepwhole: async () => { const { moved, left } = keepQuestionsWhole(bridgeOrThrow()); message(`문항 ${moved}개를 다음 단(쪽)으로 넘겼습니다.${left ? ` 단보다 긴 문항 ${left}개는 그대로 두었습니다.` : ''}`); },
+    fixneg: async () => message(`발문의 부정 표현 ${underlineNegativeWords(bridgeOrThrow())}곳에 밑줄을 그었습니다.`),
+    fixunit: async () => message(`숫자와 단위 사이 ${fixUnitGaps(bridgeOrThrow())}곳을 띄어 썼습니다(실행 취소 ⌘Z).`),
+    fixeq: async () => message(`수식 ${fitEquationSizes(bridgeOrThrow())}개의 크기를 둘레 글자에 맞췄습니다.`),
+    fixfont: async () => message(`문항 ${unifyQuestionFonts(bridgeOrThrow())}개의 글꼴·크기를 대부분 문항에 맞췄습니다.`),
+    fixoverlap: async () => message(`머리 틀과 겹친 본문 ${fixFrameOverlaps(bridgeOrThrow())}곳을 아래로 내렸습니다(실행 취소 ⌘Z).`),
+    fixwide: async () => message(`넓은 그림·표 ${fitWideObjects(bridgeOrThrow())}개를 단 폭에 맞췄습니다.`),
+  };
   function openCheck(anchor) {
-    let summary = '';
-    { const b = bridgeOrThrow(), d = b.wasm.borrowDocumentHandle();
-      const overlaps = findFrameOverlaps(d).map(h => ({ text: `${h.page + 1}쪽 ${h.col + 1}단 머리 틀과 본문 글자가 겹칩니다(${h.pushPx}px).`, at: { sectionIndex: h.sec, paragraphIndex: h.paraIdx, charOffset: 0 } }));
-      lastIssues = [...overlaps, ...checkLayout(b), ...extraChecks(d), ...splitQuestions(d)]; summary = examSummary(d); }
+    const b = bridgeOrThrow(), d = b.wasm.borrowDocumentHandle();
+    const overlaps = findFrameOverlaps(d).map(h => ({ text: `${h.page + 1}쪽 ${h.col + 1}단 머리 틀과 본문 글자가 겹칩니다(${h.pushPx}px).`, at: { sectionIndex: h.sec, paragraphIndex: h.paraIdx, charOffset: 0 } }));
+    const issues = [...overlaps, ...checkLayout(b), ...extraChecks(d), ...splitQuestions(d)];
     pop.className = 'exam-pop exam-checkpop';
-    pop.innerHTML = `<div class="exam-pop-head">조판 점검 <small>${lastIssues.length ? `${lastIssues.length}곳 · 누르면 그 자리로` : '고칠 곳이 없습니다'}</small></div>
-      ${summary ? `<p class="exam-check-summary">${esc(summary)}</p>` : ''}
-      ${lastIssues.length ? `<ol class="exam-checklist">${lastIssues.map((issue, i) => `<li><button type="button" data-exam-jump="${i}" ${issue.at ? '' : 'disabled'}>${esc(issue.text)}</button></li>`).join('')}</ol>` : '<p class="exam-pop-empty">넓은 그림·표, 흐린 그림, 채우지 않은 빈칸, 문항 번호 빠짐·겹침을 살폈습니다.</p>'}
-      ${fixButtons(lastIssues)}
-      <div class="exam-pop-foot">Esc로 닫기</div>`;
+    renderPop({
+      kind: 'check', issues, summary: examSummary(d),
+      onFix(key) { submit(fixes[key]); },
+      onJump(i) {
+        void run(async () => { const bridge = bridgeOrThrow(); bridge.input.cursor.moveTo(issues[i].at); bridge.input.updateCaret?.(); refocus(); });
+      },
+    });
     place(anchor);
   }
-  const fxClick = event => {
-    const b = event.target.closest('[data-exam-fx]'); if (!b) return;
-    const kind = b.dataset.examFx;
+  function onFx(kind, b) {
     if (!pop.hidden && pop.dataset.kind === kind) { closePop(); return; }
     pop.dataset.kind = kind;
     if (kind === 'symbols') { try { bridgeOrThrow(); openSymbols(b); } catch (error) { if (error.code === 'no-document' && services.offerDocument) services.offerDocument(); else message(error.message, true); } }
     else if (kind === 'check') void run(async () => openCheck(b));
     else if (kind === 'capture') { closePop(); services.palette?.tool('capture'); }
-  };
-  bar.addEventListener('click', fxClick); leftTools.addEventListener('click', fxClick);
+  }
   document.addEventListener('mousedown', event => { if (!pop.hidden && !event.target.closest('.exam-pop,[data-exam-fx]')) closePop(); }, true);
 
-  // 왼쪽 칸 「만드는 순서」는 없앴다(10-24 사용자: 없어도 쓸 수 있음).
 
   // ── 왼쪽 칸 문항 목록: 누르면 그 문항으로, ↑↓로 순서 바꾸기(번호는 다시 매김) ──
-  const outline = document.createElement('section');
-  outline.className = 'exam-outline'; outline.setAttribute('aria-label', '문항 목록');
-  const figuresHeading = [...panel.querySelectorAll('.exam-sidebar h2')].find(h => h.textContent.includes('문서의 그림'));
-  // 문항 목록 · 문서의 그림은 왼쪽 5E 칸의 묶음 자리로 + [그림 | 문항] 탭 전환(숨긴 탭은 WASM 스캔 생략).
-  const outlineSlot = leftTools.querySelector('.el-outline-slot');
-  const figsSlot = leftTools.querySelector('.el-figs-slot');
-  { const hint = panel.querySelector('.exam-sidebar .exam-hint'), figs = panel.querySelector('#exam-figures'); figsSlot.append(...[figuresHeading, hint, figs].filter(Boolean)); outlineSlot.append(outline); { const dock = panel.querySelector('.palette-dock'); if (dock) leftTools.querySelector('.el-palette-slot').append(dock); } if (figuresHeading) { figuresHeading.innerHTML = '문서의 그림 <em>5E에서 보낸 것</em>'; figuresHeading.className = 'el-h'; } }
-  let sideTab = 'figs';
-  const sideTabs = document.createElement('div');
-  sideTabs.className = 'exam-side-tabs';
-  sideTabs.setAttribute('role', 'tablist');
-  sideTabs.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:6px 0 8px;padding:3px;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid var(--ds-line-strong,#30363d);';
-  sideTabs.innerHTML = `<button type="button" role="tab" data-side-tab="figs" aria-selected="true" style="min-height:0;height:26px;padding:0 8px;border:0;border-radius:6px;font:600 12px/1 var(--font-sans,sans-serif);cursor:pointer;background:#1e3252;color:#fff;">그림</button><button type="button" role="tab" data-side-tab="outline" aria-selected="false" style="min-height:0;height:26px;padding:0 8px;border:0;border-radius:6px;font:500 12px/1 var(--font-sans,sans-serif);cursor:pointer;background:transparent;color:#8b949e;">문항</button>`;
-  figsSlot.before(sideTabs);
-  const applySideTab = (next) => {
-    sideTab = next;
-    figsSlot.hidden = next !== 'figs';
-    outlineSlot.hidden = next !== 'outline';
-    for (const btn of sideTabs.querySelectorAll('[data-side-tab]')) {
-      const on = btn.dataset.sideTab === next;
-      btn.setAttribute('aria-selected', String(on));
-      btn.style.background = on ? '#1e3252' : 'transparent';
-      btn.style.color = on ? '#fff' : '#8b949e';
-      btn.style.fontWeight = on ? '600' : '500';
-    }
-    if (next === 'outline') renderOutline();
-  };
-  sideTabs.addEventListener('click', ev => { const b = ev.target.closest('[data-side-tab]'); if (b) applySideTab(b.dataset.sideTab); });
-  applySideTab('figs');
-  let outlineTimer = 0, outlineHtml = null;
+  const outline = leftTools.querySelector('.el-outline-slot');
+  const renderQuestions = mountHwpOutline(outline, {
+    onJump(i) {
+      void run(async () => {
+        const b = bridgeOrThrow(), q = allQuestionBlocks(b.wasm.borrowDocumentHandle())[i]; if (!q) return;
+        b.input.cursor.moveTo({ sectionIndex: q.sec, paragraphIndex: q.start, charOffset: 0 }); b.input.updateCaret?.(); refocus();
+      });
+    },
+    async onMove(i, dir, keyboard) {
+      let at;
+      await run(async () => {
+        at = moveQuestion(bridgeOrThrow(), i, dir); renderOutline();
+        message('문항 순서를 바꾸고 번호를 다시 매겼습니다.');
+      });
+      if (at != null) outline.querySelector(keyboard ? `[data-exam-q="${at}"]` : `[data-exam-qmove="${at}:${dir}"]`)?.focus();
+    },
+    onDrop(from, to) {
+      void run(async () => { moveQuestionTo(bridgeOrThrow(), from, to); renderOutline(); message(`문항을 ${to + 1}번째 자리로 옮기고 번호를 다시 매겼습니다.`); });
+    },
+    onCopy(i) {
+      void run(async () => { duplicateQuestion(bridgeOrThrow(), i); renderOutline(); message('문항을 바로 뒤에 복제하고 번호를 다시 매겼습니다.'); });
+    },
+    onDelete(i) {
+      void (async () => {
+        const q = allQuestionBlocks(bridgeOrThrow().wasm.borrowDocumentHandle())[i];
+        if (!q || !await showConfirm('⌘Z로 되살릴 수 있습니다.', { title: `${q.label} 문항을 통째로 지울까요?`, okText: '지우기', cancelText: '그대로 두기', icon: 'trash' })) return;
+        await run(async () => { deleteQuestion(bridgeOrThrow(), i); renderOutline(); message(`${q.label} 문항을 지우고 번호를 다시 매겼습니다.`); });
+      })().catch(error => message(error.message, true));
+    },
+  });
+  let outlineTimer = 0;
   function renderOutline() {
     const b = getBridge(); if (!b?.input || panel.hidden || sideTab !== 'outline') return;
     let blocks = [];
     try { blocks = allQuestionBlocks(b.wasm.borrowDocumentHandle()); } catch { return; }
-    outline.hidden = !blocks.length;
-    // 1.7.3 2차 점검: 글을 고칠 때마다 목록을 통째로 다시 만들었다 — 만들 HTML이 지난번과 같으면 건너뛴다(초점·끌기 표시도 그대로 남는다).
-    const html = `<h2>문항 <small>${blocks.length}</small></h2><ol class="exam-qlist">${blocks.map((q, i) => `<li><button type="button" class="exam-q" data-exam-q="${i}" draggable="${q.group ? 'false' : 'true'}" title="${esc(`${q.label} ${q.preview} — 끌어서 옮기기 · ⌥↑↓로 순서 바꾸기`)}">${q.group && q.start !== q.head ? `<small class="exam-qgroup" title="묶음 문항 — 지문과 함께라 순서는 그대로">[${q.group.from}~${q.group.to}]</small> ` : ''}<b>${q.essay ? `서술형 ${q.number}` : `${q.number}.`}</b> ${esc(q.preview || '(빈 문항)')}</button><button type="button" class="exam-qmove" data-exam-qmove="${i}:-1" title="위로" aria-label="${q.label} 위로" ${i && blocks[i - 1].sec === q.sec && !q.group && !blocks[i - 1].group && !!blocks[i - 1].essay === !!q.essay ? '' : 'disabled'}>↑</button><button type="button" class="exam-qmove" data-exam-qmove="${i}:1" title="아래로" aria-label="${q.label} 아래로" ${i < blocks.length - 1 && blocks[i + 1].sec === q.sec && !q.group && !blocks[i + 1].group && !!blocks[i + 1].essay === !!q.essay ? '' : 'disabled'}>↓</button><button type="button" class="exam-qmove" data-exam-qdup="${i}" title="복제(바로 뒤에 한 벌 더)" aria-label="${q.label} 복제">⧉</button><button type="button" class="exam-qmove" data-exam-qdel="${i}" title="지우기" aria-label="${q.label} 지우기">×</button></li>`).join('')}</ol>`;
-    if (html === outlineHtml) return;
-    outlineHtml = html; outline.innerHTML = html;
+    renderQuestions(blocks);
   }
   const scheduleOutline = () => { if (sideTab !== 'outline') return; clearTimeout(outlineTimer); outlineTimer = setTimeout(renderOutline, 2000); };
-  outline.addEventListener('click', event => {
-    const dup = event.target.closest('[data-exam-qdup]'), del = event.target.closest('[data-exam-qdel]');
-    if (dup) { void run(async () => { duplicateQuestion(bridgeOrThrow(), Number(dup.dataset.examQdup)); renderOutline(); message('문항을 바로 뒤에 복제하고 번호를 다시 매겼습니다.'); }); return; }
-    if (del) {
-      const i = Number(del.dataset.examQdel), q = allQuestionBlocks(bridgeOrThrow().wasm.borrowDocumentHandle())[i];
-      void (async () => {
-        if (!q || !await showConfirm('⌘Z로 되살릴 수 있습니다.', { title: `${q.label} 문항을 통째로 지울까요?`, okText: '지우기', cancelText: '그대로 두기', icon: 'trash' })) return;
-        await run(async () => { deleteQuestion(bridgeOrThrow(), i); renderOutline(); message(`${q.label} 문항을 지우고 번호를 다시 매겼습니다.`); });
-      })().catch(error => message(error.message, true));
-      return;
-    }
-    const go = event.target.closest('[data-exam-q]'), move = event.target.closest('[data-exam-qmove]:not([data-exam-qdup]):not([data-exam-qdel])');
-    if (go) void run(async () => {
-      const b = bridgeOrThrow(), q = allQuestionBlocks(b.wasm.borrowDocumentHandle())[Number(go.dataset.examQ)]; if (!q) return;
-      b.input.cursor.moveTo({ sectionIndex: q.sec, paragraphIndex: q.start, charOffset: 0 }); b.input.updateCaret?.(); refocus();
-    });
-    if (move) void run(async () => {
-      const [i, dir] = move.dataset.examQmove.split(':').map(Number), b = bridgeOrThrow();
-      const at = moveQuestion(b, i, dir); renderOutline();
-      outline.querySelector(`[data-exam-qmove="${at}:${dir}"]`)?.focus();
-      message(`문항 순서를 바꾸고 번호를 다시 매겼습니다.`);
-    });
-  });
-
-  // 문항 목록 키보드: 문항 줄에서 Alt(⌥)+↑/↓로 순서 바꾸기(초점은 옮긴 문항을 따라간다).
-  outline.addEventListener('keydown', event => {
-    const item = event.target.closest?.('[data-exam-q]');
-    if (!item || !event.altKey || event.metaKey || event.ctrlKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
-    event.preventDefault(); event.stopPropagation();
-    const i = Number(item.dataset.examQ), dir = event.key === 'ArrowUp' ? -1 : 1;
-    void run(async () => { const at = moveQuestion(bridgeOrThrow(), i, dir); renderOutline(); outline.querySelector(`[data-exam-q="${at}"]`)?.focus(); message('문항 순서를 바꾸고 번호를 다시 매겼습니다.'); });
-  });
-  // 문항 목록 끌어 옮기기: 문항 줄을 끌어 다른 문항 줄에 놓으면 그 자리로(번호 다시, 되돌리기 한 번).
-  let dragFrom = -1;
-  outline.addEventListener('dragstart', event => {
-    const item = event.target.closest?.('[data-exam-q]'); if (!item) return;
-    dragFrom = Number(item.dataset.examQ); event.dataTransfer?.setData('text/plain', `5e-question:${dragFrom}`); if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
-  });
-  const dropRow = event => event.target.closest?.('.exam-qlist li');
-  outline.addEventListener('dragover', event => {
-    const li = dropRow(event); if (dragFrom < 0 || !li) return;
-    event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-    outline.querySelectorAll('.is-drop-target').forEach(x => x !== li && x.classList.remove('is-drop-target')); li.classList.add('is-drop-target');
-  });
-  outline.addEventListener('dragleave', event => { const li = dropRow(event); if (li && !li.contains(event.relatedTarget)) li.classList.remove('is-drop-target'); });
-  outline.addEventListener('dragend', () => { dragFrom = -1; outline.querySelectorAll('.is-drop-target').forEach(x => x.classList.remove('is-drop-target')); });
-  outline.addEventListener('drop', event => {
-    const li = dropRow(event), to = Number(li?.querySelector('[data-exam-q]')?.dataset.examQ), from = dragFrom;
-    dragFrom = -1; outline.querySelectorAll('.is-drop-target').forEach(x => x.classList.remove('is-drop-target'));
-    if (!li || from < 0 || !Number.isInteger(to) || to === from) return;
-    event.preventDefault();
-    void run(async () => { moveQuestionTo(bridgeOrThrow(), from, to); renderOutline(); message(`문항을 ${to + 1}번째 자리로 옮기고 번호를 다시 매겼습니다.`); });
-  });
 
   // ── 모드 적용 ──
   function applyStudioChrome() {
@@ -680,26 +518,18 @@ export function installExamModes(panel, services) {
         + '@media (width<=767px){#status-bar .stb-item~.stb-item{margin-left:10px}}';
       doc.head.append(style);
     }
-    doc.documentElement.dataset.examTools = mode;
+    doc.documentElement.dataset.examTools = modes.mode;
     doc.defaultView?.dispatchEvent(new doc.defaultView.Event('resize'));
   }
   function setMode(next, { announce = true } = {}) {
-    if (!MODES.some(([m]) => m === next)) return;
-    mode = next;
-    try { localStorage.setItem(MODE_KEY, mode); } catch {}
-    panel.dataset.toolMode = mode;
-    modes.querySelectorAll('[data-exam-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.examMode === mode)));
-    bar.hidden = mode !== 'focus'; leftTools.hidden = mode !== 'focus';
-    peek.hidden = mode !== 'none';
+    if (!modes.select(next)) return;
+    const mode = modes.mode;
     closePop();
     applyStudioChrome();
-    clearInterval(syncTimer);
     scheduleOutline();
     if (mode === 'focus') { inspector.sync(true); left.render(); }
     if (announce) message(mode === 'basic' ? '기본 모드: 한글 리본 그대로(모든 기능)' : mode === 'focus' ? '집중 모드: 시험지·학습지에 필요한 도구 + 팔레트' : `없음: 도구 없이 종이만 · 「도구 보기」나 ${appKeyLabel(5)}로 돌아옴`);
   }
-  modes.addEventListener('click', event => { const b = event.target.closest('[data-exam-mode]'); if (b) setMode(b.dataset.examMode); });
-  peek.addEventListener('click', () => setMode('focus'));
   const modeKey = event => {
     if (panel.hidden || !(event.metaKey || event.ctrlKey) || !event.altKey || event.shiftKey) return;
     // 11-04: ⌥⌘1~3은 프로그램 전환(image·exam·hwp)이 쓰므로 한글 화면 모드는 ⌥⌘4·5·6(윈도우 Ctrl+Alt+4·5·6).
@@ -710,35 +540,27 @@ export function installExamModes(panel, services) {
   document.addEventListener('keydown', modeKey, true);
   document.addEventListener('keydown', escKey, true);
   // ── ExamPool 시험지 열기 ──
-  let examPoolData = null;
   async function openExamPool(anchor) {
     const { data, exams } = await (await examPoolOpen()).listExamPoolExams();
-    examPoolData = data;
     pop.dataset.kind = 'exampool';
     pop.className = 'exam-pop exam-exampoolpop';
-    pop.innerHTML = `<div class="exam-pop-head">ExamPool 시험지 열기 <small>${exams.length ? '고르면 지금 문서를 자동 저장한 뒤 엽니다' : ''}</small></div>
-      ${exams.length ? `<div class="exam-stemlist">${exams.map(e => `<button type="button" data-exam-pool="${esc(e.id)}" ${e.missing || e.mixed ? 'aria-disabled="true"' : ''}><b>${esc(e.title)}</b> · ${e.count}문항${e.missing ? ` · 조판 저장 안 한 문항 ${e.missing}개(ExamPool에서 먼저 저장)` : e.mixed ? ' · 용지가 섞임' : ''}</button>`).join('')}</div>`
-        : '<p class="exam-pop-empty">ExamPool에 문항을 넣은 시험지가 없습니다. 맨 위 「exam」에서 시험지를 만든 뒤 다시 여세요.</p>'}
-      <div class="exam-pop-foot">Esc로 닫기</div>`;
+    renderPop({ kind: 'exampool', exams, onPick: ({ id, missing, mixed }) => {
+      if (missing || mixed) { message('이 시험지는 아직 열 수 없습니다. ExamPool에서 문항마다 「조판 저장」을 한 뒤 다시 여세요.', true); return; }
+      submit(async () => {
+        const b = bridgeOrThrow(), Document = b.wasm.borrowDocumentHandle().constructor;
+        const { bytes, title } = await (await examPoolOpen()).buildExamPoolHwpx(Document, data, String(id));
+        await services.loadExam(bytes, title);
+        message(`ExamPool 시험지 「${title}」를 열었습니다. 인쇄 전 「점검」으로 확인하세요.`);
+      });
+    } });
     place(anchor || bar);
   }
-  pop.addEventListener('click', event => {
-    const pick = event.target.closest('[data-exam-pool]'); if (!pick) return;
-    if (pick.getAttribute('aria-disabled') === 'true') { message('이 시험지는 아직 열 수 없습니다. ExamPool에서 문항마다 「조판 저장」을 한 뒤 다시 여세요.', true); return; }
-    const id = pick.dataset.examPool; closePop();
-    void run(async () => {
-      const b = bridgeOrThrow(), Document = b.wasm.borrowDocumentHandle().constructor;
-      const { bytes, title } = await (await examPoolOpen()).buildExamPoolHwpx(Document, examPoolData, id);
-      await services.loadExam(bytes, title);
-      message(`ExamPool 시험지 「${title}」를 열었습니다. 인쇄 전 「점검」으로 확인하세요.`);
-    });
-  });
 
   let boundDoc = null;
-  setMode(mode, { announce: false });
+  setMode(modes.mode, { announce: false });
   return {
     openExamPool,
-    get mode() { return mode; },
+    get mode() { return modes.mode; },
     setMode,
     // 편집기가 준비되거나 다시 만들어지면 스튜디오 쪽 모양·단축키를 다시 붙인다.
     attach() {
