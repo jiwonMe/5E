@@ -6,9 +6,9 @@
 
 | 이름 | 하는 일 | 주요 코드 |
 |---|---|---|
-| 5E_image | 과학 그림 편집, AI 이미지/그래프(변환·생성·복원), 좌표·함수 그래프, 에셋·과학 오브젝트 | `js/` (`ai-*`, `graph/`, `render/`, `inspector/`) |
+| 5E_image | 과학 그림 편집, AI 이미지/그래프(변환·생성·복원), 좌표·함수 그래프, 에셋·과학 오브젝트 | `src/image/`, `js/` (`ai-*`, `graph/`, `render/`, `inspector/`) |
 | 5E_exam (옛 ExamPool) | 문항 카드, 엑셀과 한글 실시간 반영, 문항 보관함(기출 + 내 문항), 근거·성취기준, 기출 「변형」, 조판 설정, 시험지 만들기 | `src/sheet/`, `assets/exampool/sheet/`, `assets/exampool/convert/` |
-| 5E_hwp | 한글 문서 편집(rhwp), 양쪽 인스펙터, 점검·정답·배점 등 인쇄 전 조판 | `js/rhwp-exam-*`, `js/hwp-palette/` |
+| 5E_hwp | 한글 문서 편집(rhwp), 양쪽 인스펙터, 점검·정답·배점 등 인쇄 전 조판 | `src/hwp/`, `js/rhwp-exam-*`, `js/hwp-palette/` |
 | 공통 | 세 앱 전환(`src/workspace/`·`js/app-switch.js`), 맨 위 막대, 디자인 토큰(`css/design-tokens.css`, 저장소 루트 `DESIGN.md`) | |
 
 세 프로그램은 서로 다른 프로그램입니다. Esc로 넘어가지 않고, 전환할 때는 새 프로그램을 먼저 열고 다 나타난 뒤 옛 것을 닫습니다(등장 0.18초·퇴장 0.16초). 이 규칙은 `tests/test-app-switch-browser.cjs`가 지킵니다.
@@ -39,12 +39,43 @@
 
 입력 예로 카드의 발문을 고치면 `assets/exampool/sheet/app.js`가 `createSheetEditor`의 `mutate`를 호출합니다. 같은 입력칸의 연속 입력은 한 번에 되돌릴 수 있습니다. 검사에 실패하면 선택과 편집 기록을 복구합니다. 성공하면 저장을 예약하고, 마지막 변경에서 300ms가 지나면 한 트랜잭션 안에서 판 번호를 비교한 뒤 원본과 새 번호를 씁니다. 다른 창이 먼저 썼다면 덮어쓰기를 중단합니다.
 
-`src/sheet/index.ts`는 시트에 필요한 함수를 내보냅니다. 기존 카드·표·조판 화면과 원본 객체 연결은 `assets/exampool/sheet/app.js`에 남아 있습니다. `js/app-switch.js`·`js/app-lock.js`·`js/exampool-sheet-workspace.js`는 브라우저 이벤트와 창을 연결합니다. 그림 캔버스, 한글 편집기와 인쇄 엔진은 기존 구현을 사용합니다.
+`src/sheet/index.ts`는 시트에 필요한 함수를 내보냅니다. 기존 카드·표·조판 화면과 원본 객체 연결은 `assets/exampool/sheet/app.js`에 남아 있습니다. `js/app-switch.js`·`js/app-lock.js`·`js/exampool-sheet-workspace.js`는 브라우저 이벤트와 창을 연결합니다.
+
+### 그림과 한글 편집기의 화면 경계
+
+두 편집기는 `src/editors.ts`에서 필요한 화면을 내보내고 같은 React 실행 코드를 사용합니다. 그림을 그리거나 한글 문서를 고칠 때 서버와 통신할 필요가 없습니다. 화면을 바꿀 때는 아래 표의 왼쪽에서 시작하고, 저장 결과나 실제 문서 편집이 달라졌다면 오른쪽의 연결을 따라갑니다.
+
+| 작업 | React 원본 | 명령과 데이터 |
+|---|---|---|
+| 그림 시작 화면·도구·확대·페이지 | `src/image/presentation/`의 `editor.tsx`, `tools.tsx`, `header.tsx`, `pages.tsx` | `js/main.js`에서 편집 명령을 주입합니다. `js/pages.js`가 페이지별 원본과 실행 취소 기록을 교체합니다. |
+| 그림 선택과 속성 | `src/image/inspector/`의 `panel.tsx`, `model.ts`, `actions.ts` | `js/inspector.js`와 `js/inspector/`가 도형별 입력 규칙과 기존 이력을 연결합니다. |
+| AI 작업실 | `src/image/presentation/`의 `workbench.tsx`, `tasks.tsx`, `task-menu.tsx`, `chat.tsx`, `composer.tsx`, `results.tsx` | `js/ai-task-workspaces.js`는 작업 소유권과 복원을, `js/ai-workbench.js`는 미리보기 배치와 비교를, `js/ai-panel.js`는 생성 요청과 대화 명령을 관리합니다. |
+| 한글 작업 공간·문서의 그림·초안 | `src/hwp/workspace/`의 `Workspace.tsx`, `Figures.tsx`, `Overlays.tsx` | `js/rhwp-exam-workspace.js`가 파일과 문서 상태를 연결합니다. `js/rhwp-exam-bridge.js`가 한글 엔진 명령과 실행 취소 범위를 관리합니다. |
+| 한글 모드·양쪽 도구·그림 설정 | `src/hwp/controls/`의 `Modes.tsx`, `Tools.tsx`, `Inspector.tsx`, `Picture.tsx` | `js/rhwp-exam-modes.js`, `js/rhwp-exam-inspector.js`, `js/rhwp-exam-picture-controls.js`에서 명령 결과를 읽습니다. |
+| 조판 팔레트와 문서 안에서 그림 고치기 | `src/hwp/controls/palette/`, `src/hwp/workspace/InlineEditor.tsx`, `InlineCrop.tsx`, `QuickConvert.tsx` | `js/hwp-palette/ui.js`가 조판 명령을 실행하고 `js/rhwp-exam-inline-editor.js`가 그림 좌표와 라벨 편집을 연결합니다. |
+
+**그림 한 점이 바뀔 때**
+
+`js/store.js`는 같은 상태 객체를 수정하고 구독자에게 곧바로 알립니다. `scene.ts`는 SVG의 크기를 먼저 재고 장면을 그린 뒤 좌표 범위를 반영합니다. 그리기 오류가 원래 호출자에게 전달돼야 파일을 열다 실패했을 때 이전 문서를 복구할 수 있습니다. React는 `useSyncExternalStore`로 화면에 필요한 값만 구독합니다. 예를 들어 페이지 탭은 이름·순서·문서 연결 여부가 그대로면 이전 목록을 재사용합니다. 저장소 객체 자체를 화면의 변경 기준으로 쓰면 수정이 누락됩니다.
+
+선과 좌표의 입력 칸은 `line-fields.tsx`와 `geometry-fields.tsx`에서 그립니다. 선 굵기처럼 드래그하는 동안 바뀌는 값과 드래그를 끝낼 때 한 번 기록하는 실행 취소는 구분합니다. 이미지를 골랐을 때 투명도와 잠금은 ‘이미지 관리’ 한 곳에서 바꿉니다. 가로·세로 비율을 지키며 크기를 바꾸는 명령은 `js/inspector/section-geometry.js`에서 처리합니다.
+
+**편집 중 유지해야 하는 요소**
+
+`index.html`에는 빌드 때 만든 그림 화면과 AI 작업실이 들어갑니다. `js/image-editor.js`가 먼저 같은 요소에 React를 연결하므로 터치 입력이 참조한 SVG가 유지됩니다. 추가 AI 작업실은 독립된 React 루트와 결과 상태를 만들고 닫을 때 구독을 해제합니다. 한글 문서는 별도 프레임에서 rhwp가 편집합니다. 화면을 갱신할 때 프레임을 새로 만들면 커서·한글 조합·실행 취소 기록을 잃을 수 있습니다. SVG 장면 내부와 한글 조판·인쇄는 각 엔진에 맡깁니다.
+
+**AI 작업을 바꿀 때**
+
+작업 목록에는 각 작업의 ID와 제목·진행 상태·선택 여부를 전달합니다. 카드의 원본은 작업을 소유한 창에 남습니다. 대화 기록은 `chatHistory`에서 읽으며 비교 안내나 작업 시간 표시, 응답을 기다리는 문구는 저장하지 않습니다. 복원할 때는 한 작업의 기록을 모아 한 번만 화면에 반영합니다. 한글을 입력하는 동안 도구가 바뀌어도 기존 입력칸과 커서가 유지되도록 도구만 별도로 갱신합니다.
+
+**검사 경로**
+
+첫 화면과 React 연결은 `test-editor-react-browser.cjs`, 그림의 페이지 복제·삭제·되돌리기는 `test-page-context-anchor-browser.cjs`, 캔버스와 AI 작업실 전달은 `test-canvas-handoff-race-browser.cjs`, 대화·작업 전환은 `test-ai-create-chat-split-browser.cjs`와 `test-ai-workspace-lifecycle-browser.cjs`, 한글 편집과 그림 설정은 `test-rhwp-exam-workspace-browser.cjs`와 `test-rhwp-exam-picture-controls-browser.cjs`로 확인합니다. 저장소 루트에서 `npm run test:browser -- --only test-page-context-anchor-browser.cjs`처럼 한 묶음씩 실행합니다.
 
 ### TypeScript를 고칠 때
 
 1. 저장소 루트에서 `.nvmrc`에 맞는 Node.js를 선택하고 `npm ci`로 의존성을 설치합니다.
-2. `src/`를 수정한 뒤 `npm run build:editor`로 `assets/exampool/sheet/generated/`의 `sheet.js`·`sheet.css`·`exams.js`와 `js/generated/workspace.js`를 만듭니다. 시험지 규칙은 시트와 기존 모델이 같은 모듈에서 읽습니다.
+2. `src/`를 수정한 뒤 `npm run build:editor`를 실행합니다. 출제 시트는 `assets/exampool/sheet/generated/`, 앱 전환은 `js/generated/workspace.js`, 그림·한글은 `js/generated/editors.js`와 `js/generated/editors.css`로 생성합니다. 이때 `index.html`의 그림과 AI 작업실 본문도 갱신합니다. 바깥 문서, 바닥글과 스크립트는 유지됩니다.
 3. `npm run check:editor`로 타입과 생성물 일치를 확인하고 `npm run test:editor`로 편집기만 검사합니다. `npm run test:unit`에는 두 검사와 기존 단위 검사가 모두 포함됩니다.
 4. `npm run exam`으로 로컬 서버를 열어 변경 경로를 확인합니다. 웹과 설치판이 같은 파일을 복사하므로 원본과 생성물을 함께 관리합니다. 생성물은 직접 수정하지 않습니다.
 
@@ -66,7 +97,7 @@
 | 폴더 | 내용 |
 |---|---|
 | `index.html`, `404.html`, `manifest.json` | 웹 입구 |
-| `src/` | 출제 시트·앱 전환 TypeScript 원본과 단위 검사 |
+| `src/` | 그림·한글·출제 시트와 앱 전환의 TypeScript 원본 및 단위 검사 |
 | `js/` (약 300파일 + 하위 `eq/`·`function-graph/`·`graph/`·`hwp-palette/`·`inspector/`·`library/`·`loading/`·`pdf-library/`·`render/`·`tools/`) | 5E_image 본체, AI 작업대(`ai-*`), 5E_hwp(`rhwp-exam-*`), 공통 |
 | `css/`, `fonts/` | 스타일, 글꼴 |
 | `assets/exampool/` | 5E_exam 본체: `sheet/`(카드·시트·시험지), `convert/`(기출 변환 엔진), `authoring/`, `forms/`, `answers/`, `standards.json` |
