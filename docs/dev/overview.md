@@ -56,21 +56,38 @@
 
 **그림 한 점이 바뀔 때**
 
-`js/store.js`는 같은 상태 객체를 수정하고 구독자에게 곧바로 알립니다. `scene.ts`는 SVG의 크기를 먼저 재고 장면을 그린 뒤 좌표 범위를 반영합니다. 그리기 오류가 원래 호출자에게 전달돼야 파일을 열다 실패했을 때 이전 문서를 복구할 수 있습니다. React는 `useSyncExternalStore`로 화면에 필요한 값만 구독합니다. 예를 들어 페이지 탭은 이름·순서·문서 연결 여부가 그대로면 이전 목록을 재사용합니다. 저장소 객체 자체를 화면의 변경 기준으로 쓰면 수정이 누락됩니다.
+`js/store.js`는 같은 상태 객체를 수정하고 구독자에게 곧바로 알립니다. `src/image/presentation/scene.ts`는 SVG의 크기를 먼저 재고 장면을 그린 뒤 좌표 범위를 반영합니다. 그리기 오류가 원래 호출자에게 전달돼야 파일을 열다 실패했을 때 이전 문서를 복구할 수 있습니다. React는 `useSyncExternalStore`로 화면에 필요한 값만 구독합니다. 예를 들어 페이지 탭은 이름·순서·문서 연결 여부가 그대로면 이전 목록을 재사용합니다. 저장소 객체 자체를 화면의 변경 기준으로 쓰면 수정이 누락됩니다.
 
 선과 좌표의 입력 칸은 `line-fields.tsx`와 `geometry-fields.tsx`에서 그립니다. 선 굵기처럼 드래그하는 동안 바뀌는 값과 드래그를 끝낼 때 한 번 기록하는 실행 취소는 구분합니다. 이미지를 골랐을 때 투명도와 잠금은 ‘이미지 관리’ 한 곳에서 바꿉니다. 가로·세로 비율을 지키며 크기를 바꾸는 명령은 `js/inspector/section-geometry.js`에서 처리합니다.
 
 **편집 중 유지해야 하는 요소**
 
-`index.html`에는 빌드 때 만든 그림 화면과 AI 작업실이 들어갑니다. `js/image-editor.js`가 먼저 같은 요소에 React를 연결하므로 터치 입력이 참조한 SVG가 유지됩니다. 추가 AI 작업실은 독립된 React 루트와 결과 상태를 만들고 닫을 때 구독을 해제합니다. 한글 문서는 별도 프레임에서 rhwp가 편집합니다. 화면을 갱신할 때 프레임을 새로 만들면 커서·한글 조합·실행 취소 기록을 잃을 수 있습니다. SVG 장면 내부와 한글 조판·인쇄는 각 엔진에 맡깁니다.
+`index.html`에는 빌드 때 만든 그림 화면과 AI 작업실이 들어갑니다. `js/image-editor.js`가 먼저 같은 요소에 React를 연결하므로 터치 입력이 참조한 SVG가 유지됩니다. 추가 AI 작업실은 독립된 React 루트와 결과 상태를 만들고 닫을 때 구독을 해제합니다. 한글 문서는 별도 프레임에서 rhwp가 편집합니다. 화면을 갱신할 때 프레임을 새로 만들면 커서·한글 조합·실행 취소 기록을 잃을 수 있습니다.
 
 **AI 작업을 바꿀 때**
 
 작업 목록에는 각 작업의 ID와 제목·진행 상태·선택 여부를 전달합니다. 카드의 원본은 작업을 소유한 창에 남습니다. 대화 기록은 `chatHistory`에서 읽으며 비교 안내나 작업 시간 표시, 응답을 기다리는 문구는 저장하지 않습니다. 복원할 때는 한 작업의 기록을 모아 한 번만 화면에 반영합니다. 한글을 입력하는 동안 도구가 바뀌어도 기존 입력칸과 커서가 유지되도록 도구만 별도로 갱신합니다.
 
+### SVG 장면과 한글 조판·인쇄
+
+그림 파일을 열 때는 저장소 갱신이 끝나면 곧바로 화면의 글자 크기를 재거나 이전 문서로 되돌릴 수 있어야 합니다. 한글의 문단·표·그림도 한 번의 명령으로 고친 내용을 한 번에 취소해야 합니다. 두 경로에서 `src/shared/application/effect.ts`의 `nativeCall`과 `runSync`가 원래 오류를 동기적으로 돌려줍니다. 파일·글꼴 읽기와 인쇄 준비처럼 기다려야 하는 작업에는 비동기 Effect를 씁니다.
+
+| 고칠 대상 | 먼저 읽을 곳 | 유지할 동작 |
+|---|---|---|
+| 장면과 종이 | `src/image/svg/scene.ts`, `Paper.tsx` | React로 그린 종이와 격자는 설정이 바뀔 때 갱신합니다. 도형과 함께 한 번에 교체하고 선택 표시를 붙입니다. 한글 입력 조합 중에는 본문을 다시 그리지 않습니다. |
+| 도형과 라벨 | `src/image/svg/` 아래 `core/`, `shapes/`, `labels/`, `formula/`, `graph/` | 편집과 내보내기는 같은 도형 함수를 사용합니다. 진자·회로·화학 기구 등 개별 과학 도형은 `js/render/scene.js`에서 해당 모듈을 연결합니다. |
+| 선택과 회전 | `geometry.ts`, `selection.ts`, `handles.ts`, `hit.ts` | 글자 크기는 한 번 그릴 때 한 번만 잽니다. 선을 쉽게 잡도록 넓힌 투명 영역은 편집 화면에만 둡니다. |
+| SVG·PNG 저장 | `src/image/svg/output/`, `js/svg-export.js` | 종이와 영역의 크기는 mm 단위입니다. SVG에는 원본 그림과 글꼴을 넣고 PNG에는 해상도를 기록합니다. 임시 주소가 파일로 나가면 창을 닫았을 때 그림이 사라집니다. |
+| 문항 조판 | `src/hwp/layout/` 아래 `questions.ts`, `pagination.ts`, `figures.ts`, `worksheet.ts` | 명령은 한글 편집기의 실행 취소 범위 안에서 동작합니다. 문단 끝 개체까지 포함한 위치에서 줄을 나눌 수 없을 때만 글자 끝으로 한 번 더 시도합니다. |
+| 인쇄와 PDF | `src/hwp/print/` 아래 `pages.ts`, `plan.ts`, `PrintDocument.tsx` | 한글 문서는 각 쪽이 속한 구역의 용지 크기를 씁니다. 쪽마다 SVG의 이름과 참조를 함께 바꿔 그림이 다른 쪽의 영역에 잘리지 않게 합니다. |
+
+`vendor/rhwp-studio/`에는 외부 rhwp 편집기와 컴파일된 WebAssembly가 들어 있습니다. 문서 해석, 글꼴 측정, 줄바꿈, 각 쪽의 SVG 생성은 이 엔진이 담당합니다. 5E는 문항·단·표를 배치하고 검사한 다음, 글자 폭을 인쇄용으로 맞춘 SVG를 받아 소독하고 React로 인쇄 문서를 만듭니다. 편집기에서 빌린 문서는 계속 열어 두고, 미리보기용으로 연 사본은 실패해도 해제합니다. 실제 출력과 PDF 저장은 브라우저 인쇄 창에서 진행됩니다.
+
 **검사 경로**
 
 첫 화면과 React 연결은 `test-editor-react-browser.cjs`, 그림의 페이지 복제·삭제·되돌리기는 `test-page-context-anchor-browser.cjs`, 캔버스와 AI 작업실 전달은 `test-canvas-handoff-race-browser.cjs`, 대화·작업 전환은 `test-ai-create-chat-split-browser.cjs`와 `test-ai-workspace-lifecycle-browser.cjs`, 한글 편집과 그림 설정은 `test-rhwp-exam-workspace-browser.cjs`와 `test-rhwp-exam-picture-controls-browser.cjs`로 확인합니다. 저장소 루트에서 `npm run test:browser -- --only test-page-context-anchor-browser.cjs`처럼 한 묶음씩 실행합니다.
+
+그림의 오류 복구와 편집 표시 제외는 `test-editor-react-browser.cjs`, 확대경과 글자 측정은 `test-render-perf-browser.cjs`에서 확인합니다. 인쇄는 `src/hwp/print/print.test.tsx`와 브라우저 검사에서 용지별 크기·쪽별 참조·임시 문서 해제를 확인합니다.
 
 ### TypeScript를 고칠 때
 
