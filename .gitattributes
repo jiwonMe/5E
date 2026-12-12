@@ -9,3 +9,6 @@ memo/FONT-LICENSE.txt whitespace=-blank-at-eol
 
 # Preserve the official vendored OpenCV bytes and recorded source hash.
 vendor/opencv/opencv.js -whitespace
+
+# Typst로 만든 안내서의 파일 바이트를 그대로 보관한다.
+output/pdf/5e-architecture.pdf binary

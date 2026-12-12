@@ -27,7 +27,8 @@
 
 | 용도 | 명령 |
 |---|---|
-| 단위 검사 | `npm run test:unit` (= `npm test`, `desktop/run-unit-tests.cjs`) |
+| 편집기 검사 | `npm run check:editor`로 타입과 생성물을 확인하고 `npm run test:editor`로 계층 간 의존성과 동작을 검사 |
+| 단위 검사 | `npm run test:unit` 또는 `npm test`로 편집기 검사 후 `desktop/run-unit-tests.cjs` 실행 |
 | 브라우저 검사 전체 | `npm run test:browser` (`tests/run-browser-tests.cjs`) |
 | 한 개만 | `node tests/run-browser-tests.cjs --only tests/<검사>.cjs` |
 | 알려진 실패와 대조 | `--known-failures tests/known-failures.json`, 결과 파일은 `--report <파일>` |

@@ -6,6 +6,7 @@
 
 | 문서 | 내용 |
 |---|---|
+| [설계와 구조 안내서](../../output/pdf/5e-architecture.pdf) · [Typst 원본](architecture.typ) | 그림 한 점이 문항과 시험지를 거쳐 한글 문서로 전달되는 과정, 출제 시트의 네 계층과 검사 방법을 도해로 설명한 10쪽 안내서 |
 | [overview.md](overview.md) | 세 프로그램(5E_image·5E_exam·5E_hwp)의 역할과 큰 구조, 저장소 폴더 지도 |
 | [decisions.md](decisions.md) | 확정된 결정 (날짜·결정·이유 한 줄) |
 | [roadmap.md](roadmap.md) | 1.7.1 / 1.7.2 / 1.8.0 / 1.9.0 / 2.0.0 범위와 뒤로 미룬 것, 구조 부채 |
