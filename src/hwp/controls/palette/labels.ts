@@ -1,0 +1,42 @@
+export const labels: Record<string, string> = {
+  layout: "단 너비",
+  font: "글꼴",
+  material_box: "자료 박스",
+  photo_box: "사진 박스",
+  experiment_box: "실험 박스",
+  bogi_box: "보기 박스",
+  choices: "선지",
+  stem: "발문",
+  question: "질문",
+  border: "테두리",
+  exam_image_style: "그림 스타일",
+  column_width_mm: "단 너비 (mm)",
+  apply: "기본 글꼴 적용",
+  name: "글꼴",
+  size_pt: "글씨 크기 (pt)",
+  row1_height_mm: "첫 행 높이 (mm)",
+  row2_height_mm: "둘째 행 높이 (mm)",
+  height_mm: "높이 (mm)",
+  label: "머리말",
+  title_height_mm: "제목 높이 (mm)",
+  gap_height_mm: "제목 아래 간격 (mm)",
+  content_height_mm: "내용 높이 (mm)",
+  title: "제목",
+  line_spacing: "줄 간격 (%)",
+  cell_margin_left_mm: "셀 왼쪽 여백 (mm)",
+  cell_margin_right_mm: "셀 오른쪽 여백 (mm)",
+  cell_margin_top_mm: "셀 위쪽 여백 (mm)",
+  cell_margin_bottom_mm: "셀 아래쪽 여백 (mm)",
+  row_height_mm: "행 높이 (mm)",
+  indentation: "들여쓰기 (+)·내어쓰기 (−) (pt)",
+  prev_spacing: "위 간격 (pt)",
+  next_spacing: "아래 간격 (pt)",
+  material_type: "자료 테두리",
+  bogi_type: "보기 테두리",
+  experiment_type: "실험 테두리",
+}
+
+export function display(key: string, value: number | string | boolean) {
+  return typeof value === 'number' && ['indentation', 'prev_spacing', 'next_spacing'].includes(key)
+    ? value / 100 : value
+}
