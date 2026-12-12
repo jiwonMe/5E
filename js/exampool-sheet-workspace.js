@@ -1,6 +1,7 @@
 import {embedEditablePng,readEditablePng} from './editable-png.js?v=1.7.0-four-session-integration';
 import {getContentBounds} from './svg-export.js?v=1.7.0-four-session-integration';
 import {syncAppLock} from './app-lock.js?v=1.7.0-four-session-integration';
+import {isHandoffAction, deliverHandoff} from './generated/workspace.js';
 // PATHFIX(11-20): AI 오류를 출제 칸에 영어 원문(「Error invoking remote method …」) 대신 한국어로 보내고, 설치판 오류 기록에 남긴다.
 import {aiErrorText,aiErrorCode,reportAiError} from './ai-error-copy.js?v=1.7.0-four-session-integration';
 const aiFail=(where,error)=>{reportAiError(where,error);return aiErrorText(error);};
@@ -231,17 +232,14 @@ export function initQuestionSheet(state,services,examWorkspace){
     if(m.action==='edit-figure'){import('./exampool-card-figure-edit.js?v=1.7.0-four-session-integration').then(x=>x.editCardFigure(m,{send,state,services,frame,onDetail:d=>{if(busy){send({error:'전송 작업을 마친 뒤 다시 시도하세요.'});return;}busy=true;detailEdit(d,send).catch(err=>send({error:err.message})).finally(()=>{busy=false;});}})).catch(err=>send({error:err.message||String(err)}));return;}
     if(busy){send({error:'전송 작업을 마친 뒤 다시 시도하세요.'});return;}busy=true;
     try {
-      if(m.action==='exam-handoff'){
-        try{await examWorkspace.receiveExamDocument(m.bytes,m.title,{wholeCode:m.wholeCode||''});send({action:'exam-handoff-ready',requestId:m.requestId});fadeClose();}finally{wholeLoader.hide();}return;
+      if(isHandoffAction(m.action)){
+        await deliverHandoff(m, {editor: examWorkspace, send, closeSheet: fadeClose, hideProgress: wholeLoader.hide});
+        return;
       }
       // AI 검토·대화: 검토 하네스가 window.fiveEReviewHarness.request(묶음)로 붙는다. 아직 없으면 알린다.
       if(m.action==='review'){
         const harness=window.fiveEReviewHarness;if(typeof harness?.request!=='function')throw Error('검토 하네스가 아직 연결되지 않았습니다. 하네스가 준비되면 이 자리에서 바로 검토합니다.');
         const result=await harness.request(m.packet);send({action:'review-ready',requestId:m.requestId,result});return;
-      }
-      if(m.action==='handoff'){
-        const result=await examWorkspace.receiveStructuredQuestion(m.packet);
-        send({action:'handoff-ready',requestId:m.requestId,warnings:result.warnings});fadeClose();return;
       }
       if(m.action==='capture'){await captureFigure(m,send);}
       if(m.action==='pick-figure'){await pickFigure(m,send);return;}
