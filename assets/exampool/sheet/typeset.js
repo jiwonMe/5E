@@ -1,5 +1,5 @@
 import {saveOut,savedText} from './save-out.js';
-import {safeSvg} from './svg-safe.js';
+import {renderSheetPages,sheetPageSvg} from '../../../js/generated/editors.js?v=1.7.0-four-session-integration';
 import {guardErrors,asError} from './engine-error.js';
 import {renumberDocument} from '../../../js/rhwp-exam-layout-tools.js?v=1.7.0-four-session-integration';
 import {attachGapView,questionElements} from './typeset-gaps.js';
@@ -30,9 +30,6 @@ import {compactSavedBogi} from './compact-bogi.js';
 import {nativeRuns,planPatches,applyPatches,layoutKey} from './live-patch.js';
 
 const parse=value=>typeof value==='string'?JSON.parse(value):value;
-// 한 화면에 엔진 SVG를 여럿 둘 때 안의 이름(id·clipPath)이 겹치지 않게(10-24 같은 문제).
-let uniqueSeq=0;
-const uniqueSvg=svg=>{const pre='u'+(++uniqueSeq)+'-';return svg.replace(/\bid="([^"]+)"/g,(m,id)=>`id="${pre}${id}"`).replace(/url\(#([^)]+)\)/g,(m,id)=>`url(#${pre}${id})`).replace(/(xlink:href|href)="#([^"]+)"/g,(m,attr,id)=>`${attr}="#${pre}${id}"`);};
 // 글자 폭 재기: 학교 양식 틀(source.kind 'hwp', 10-29)은 양식 글꼴·장평·자간으로, 그 밖(수능 틀·복제 틀)은 예전 그대로.
 // 12-01: 재기 함수(폭 기억)는 글꼴마다 하나만 둔다 — 예전에는 장평·자간 값마다 새로 만들어(조판 설정에서 값을 바꿀 때마다) 버리지 않았다.
 // 배율(장평 + 자간)은 조판마다 따로 감싼 함수에 담아 넘긴다. 함께 쓰는 함수에 적으면 겹쳐 도는 다른 틀 조판과 섞인다.
@@ -95,10 +92,8 @@ export function createTypesetter({host,status,paper,columns,save,download,onSave
     if(error&&String(text).startsWith('구조 잠금 중')){const b=Object.assign(host.ownerDocument.createElement('button'),{type:'button',className:'ts-unlock',textContent:'잠금 풀고 옮기기'});
       b.onclick=e=>{e.stopPropagation();if(bridge?.tableLayoutLocked)host.parentElement.querySelector('#typeset-lock')?.click();bridge?.input?.textarea?.focus({preventScroll:true});};status.append(' ',b);}};// 카드 미리보기 칸에서는 한 줄로 줄이므로 전체 글은 풍선으로
   const document=()=>bridge.wasm.borrowDocumentHandle();
-  // 엔진이 화면용 글자 폭(Canvas2D 보조 측정)을 켜 둔 동안 SVG를 그리면 「Canvas2D supplemental metrics are active; select portable metrics」로
-  // 거부해 카드에 「미리보기를 그리지 못했습니다」가 떴다(10-25). SVG는 엔진 다리의 portable 글자 폭으로 그린다.
-  // 엔진 SVG는 모두 이 한 곳을 거쳐 나간다 — 화면(innerHTML)에 넣기 전에 실행되는 것(스크립트·on… 속성·http(s) 아닌 링크)을 뺀다(12-01, svg-safe.js).
-  const svgOf=(doc,page)=>safeSvg(typeof bridge?.wasm?.withPortableMetrics==='function'?bridge.wasm.withPortableMetrics(()=>doc.renderPageSvg(page)):doc.renderPageSvg(page));
+  // 카드·전체 쪽 미리보기와 인쇄에서 같은 글자 폭, SVG 소독, 쪽별 참조 이름을 쓴다.
+  const svgOf=(doc,page,part)=>sheetPageSvg(bridge.wasm,doc,page,part);
   // 문서를 다시 읽으면 한글 편집기가 자기 입력칸으로 초점을 가져간다(빈 문서 만들기·읽기마다, 겹치면 여러 번). 그러면 카드 칸 입력과
   // ⌘Z·⇧⌘Z가 한글 창으로 넘어간다. 한글 창 밖에 초점이 있을 때 읽는 동안만 편집기의 focus()를 막고, 그 사이 한글 창을 누르거나 치면 바로 푼다.
   let quietLoads=0,quietProto=null,quietFocus=null;
@@ -510,7 +505,11 @@ bridge.input.examTableEdit=id=>{try{if(!ready||loading||!q)return false;{const h
       return bytes;}finally{exam.free();}
   }
   // 인쇄·PDF: 묶은 시험지를 쪽마다 엔진 SVG로(화면 그림과 같음).
-  async function examPagesSvg(bytes){await ensure();const Document=document().constructor,d=new Document(new Uint8Array(bytes));try{const page=parse(d.getPageDef(0)),out=[];for(let i=0;i<d.pageCount();i++)out.push(uniqueSvg(svgOf(d,i)));return {pages:out,widthMm:page.width/(7200/25.4),heightMm:page.height/(7200/25.4)};}finally{d.free();}}
+  async function examPagesSvg(bytes){
+    await ensure();
+    const Document=document().constructor;
+    return renderSheetPages(bridge.wasm,()=>new Document(new Uint8Array(bytes)));
+  }
   // 한글 창에서 바꾼 것을 버린다(시트에 반영되지 않은 수정 포함). 다음 open이 시트 내용으로 다시 그린다.
   function discard(){clearTimeout(syncTimer);dirty=false;userDirty=false;patchDirty=false;ready=false;onDiverge?.(false);}
   // 틀(회색 안내)만 달라지는 변경: 빈 칸에 처음 쓰거나 다 지울 때. 문단 글 바꾸기로는 안 되고(안내는 회색) 다시 그려야 한다.
@@ -571,9 +570,7 @@ bridge.input.examTableEdit=id=>{try{if(!ready||loading||!q)return false;{const h
       }
       if(!parts.length)parts.push({i:0,x:m0,top:y0,h:40});
       const x=Math.min(...parts.map(q=>q.x))-3,w=right-x+3,H=parts.reduce((a,q)=>a+q.h,0)+6;
-      // SVG 안 이름(id·clipPath 등)을 쪽·문항마다 다르게 — 한 화면의 여러 엔진 SVG(카드 · 쪽)가 같은 이름을 쓰면 서로의 잘라내기를 덮어 쪽 글이 잘린다(10-24).
-      const rename=(svg,pre)=>svg.replace(/\bid="([^"]+)"/g,(m,id)=>`id="${pre}${id}"`).replace(/url\(#([^)]+)\)/g,(m,id)=>`url(#${pre}${id})`).replace(/(xlink:href|href)="#([^"]+)"/g,(m,attr,id)=>`${attr}="#${pre}${id}"`);
-      let at=3;const inner=parts.map(q=>{const piece=rename(svgOf(d,q.i),'q'+(++svgSeq)+'-').replace(/<svg\b([^>]*)>/,(m,attrs)=>`<svg${attrs.replace(/\s(x|y|width|height|viewBox|style)="[^"]*"/g,'')} x="0" y="${at}" width="${w}" height="${q.h}" viewBox="${x} ${q.top} ${w} ${q.h}" overflow="hidden">`);at+=q.h;return piece;}).join('');
+      let at=3;const inner=parts.map(q=>{const piece=svgOf(d,q.i,++svgSeq).replace(/<svg\b([^>]*)>/,(m,attrs)=>`<svg${attrs.replace(/\s(x|y|width|height|viewBox|style)="[^"]*"/g,'')} x="0" y="${at}" width="${w}" height="${q.h}" viewBox="${x} ${q.top} ${w} ${q.h}" overflow="hidden">`);at+=q.h;return piece;}).join('');
       const svg=`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${w} ${H}" preserveAspectRatio="xMidYMin meet" style="display:block;width:100%;height:auto">${inner}</svg>`;
       const out={svg,width:w,height:H};svgCache.set(value.id,{key,out});return out;
     }finally{d.free();}
@@ -653,7 +650,7 @@ bridge.input.examTableEdit=id=>{try{if(!ready||loading||!q)return false;{const h
         const boxes=[...found].map(([key,b])=>({id:key.split('|')[0],...rel(b)})),focus=boxes.find(b=>b.id===focusId);
         // 11-06: 쪽 그림도 SVG 안 이름(cell-clip-8 등)을 쪽마다 다르게 — 같은 화면의 다른 엔진 SVG(문항 카드·미리보기)와 이름이 겹치면
         // 브라우저가 먼저 나온 잘라내기를 써서 표 칸(〈보기〉·선지·그림 칸) 안이 비어 보였다. 한글 화면은 캔버스라 멀쩡했다.
-        out.push({svg:uniqueSvg(svgOf(target,i)),width,height,focus:focus&&{x:focus.x,y:focus.y,w:focus.w,h:focus.h},boxes});
+        out.push({svg:svgOf(target,i),width,height,focus:focus&&{x:focus.x,y:focus.y,w:focus.w,h:focus.h},boxes});
       }
       // 문항 하나가 여러 상자(단·쪽)로 나뉘면 첫 상자에만 이름표, 마지막 상자에만 여백 막대를 단다.
       const all=out.flatMap(p=>p.boxes);for(const id of new Set(all.map(b=>b.id))){all.filter(b=>b.id===id).forEach((b,i,mine)=>{b.first=i===0;b.last=i===mine.length-1;});}
@@ -718,7 +715,7 @@ bridge.input.examTableEdit=id=>{try{if(!ready||loading||!q)return false;{const h
     for(let i=0;i<starts.length&&!pick;i++){const r=region(starts[i],starts[i+1]??end);if(r&&!r.image&&!r.clash&&r.h<pageH*.4)pick=r;}
     pick||=starts.length?region(starts[0],starts[1]??end):null;if(!pick)return null;
     {const {page,x,y,w,h}=pick;
-      const svg=uniqueSvg(svgOf(d,page)).replace(/<svg\b([^>]*)>/,(m,attrs)=>`<svg${attrs.replace(/\s(width|height|viewBox|style|preserveAspectRatio)="[^"]*"/g,'')} viewBox="${x} ${y} ${w} ${h}" preserveAspectRatio="xMinYMin meet" style="display:block;width:100%;height:auto;background:#fff">`);
+      const svg=svgOf(d,page).replace(/<svg\b([^>]*)>/,(m,attrs)=>`<svg${attrs.replace(/\s(width|height|viewBox|style|preserveAspectRatio)="[^"]*"/g,'')} viewBox="${x} ${y} ${w} ${h}" preserveAspectRatio="xMinYMin meet" style="display:block;width:100%;height:auto;background:#fff">`);
       return {svg,width:w,height:h};
     }
   }
@@ -737,7 +734,7 @@ bridge.input.examTableEdit=id=>{try{if(!ready||loading||!q)return false;{const h
         for(let i=0;i<again.pageCount();i++){
           const top=i===0?Math.max(pd.marginTop/75,...ctl.map(c=>c.y+c.h))+4:pd.marginTop/75;
           const slots=Array.from({length:cols},(_,k)=>rel({x:left+k*(colW+gap),y:top,w:colW,h:footTop-top-4}));
-          pages.push({svg:uniqueSvg(svgOf(again,i)),slots,foot:rel({x:0,y:footTop,w:W,h:H-footTop})});
+          pages.push({svg:svgOf(again,i),slots,foot:rel({x:0,y:footTop,w:W,h:H-footTop})});
         }
         return {pages,width:W,height:H,mask};
       }finally{again.free();}
@@ -765,7 +762,7 @@ bridge.input.examTableEdit=id=>{try{if(!ready||loading||!q)return false;{const h
     // 문항 쪽 높이를 내용에 맞춘 뒤(한 쪽에 다 들어가게) 다시 열어 그린다 — 자동 조판과 같은 순서.
     let d;try{fitQuestionPage(raw,own);d=new Document(exportLayoutHwpx(raw,XLSX.CFB));}finally{raw.free();}
     try{const page=parse(d.getPageDef(0));
-      return {svg:uniqueSvg(svgOf(d,0)),width:page.width/75,height:page.height/75,page,elements:questionElements(d,value,o?.places||o?.texts),
+      return {svg:svgOf(d,0),width:page.width/75,height:page.height/75,page,elements:questionElements(d,value,o?.places||o?.texts),
         runs:parse(d.getPageTextLayout(0)).runs,controls:parse(d.getPageControlLayout(0)).controls};
     }finally{d.free();}
   }

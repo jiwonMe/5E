@@ -5,49 +5,16 @@ import { runDocumentAction } from './rhwp-exam-shortcuts.js?v=1.7.0-four-session
 import { applyTableAlignment, applyHangingIndent } from './rhwp-exam-table-controls.js?v=1.7.0-four-session-integration';
 import { releaseIndent, fitCellPicture, centerPicturesInCells, picturesToGrid, fitTableToColumn, renumberQuestions, relayoutChoices, checkLayout, questionBlocks, moveQuestion, splitQuestions, duplicateQuestion, deleteQuestion, fitWideObjects, keepQuestionsWhole, allQuestionBlocks, fillColumns, CHOICE_COMBOS, insertChoiceCombo, questionRegion, moveQuestionTo, findFrameOverlaps, fixFrameOverlaps } from './rhwp-exam-layout-tools.js?v=1.7.0-four-session-integration';
 import { showConfirm } from './ui-dialogs.js?v=1.7.0-four-session-integration';
-import { safeSvg } from '../assets/exampool/sheet/svg-safe.js?v=1.7.0-four-session-integration';
 import { installExamMarks, marksEnabled, setMarksEnabled } from './rhwp-exam-marks.js?v=1.7.0-four-session-integration';
 // ExamPool 조판 엔진은 무거워서(exam-build·native-hwpx) 「ExamPool 시험지 열기」를 누를 때만 불러온다.
 const examPoolOpen = () => import('./rhwp-exam-exampool-open.js?v=1.7.0-four-session-integration');
 import { applyScienceScripts, fixUnitGaps } from './rhwp-exam-science-text.js?v=1.7.0-four-session-integration';
 import { insertExamHeader, setQuestionSpacing, extraChecks, BOX_PRESETS, insertBox, insertAnswerLines, insertRubric, setColumns, setPaper, STEMS, shadeHeaderRow, PAGE_NUMBER_STYLES, insertPageNumbers, unifyQuestionFonts, fitEquationSizes, underlineNegativeWords, examSummary, insertRunningHeader, pickQuestionsCopy, TABLE_PRESETS, insertTablePreset } from './rhwp-exam-worksheet.js?v=1.7.0-four-session-integration';
 import { installInspector, installLeftTools } from './rhwp-exam-inspector.js?v=1.7.0-four-session-integration';
-import { mountHwpModes, mountHwpOutline, mountHwpPopover } from './generated/editors.js?v=1.7.0-four-session-integration';
+import { mountHwpModes, mountHwpOutline, mountHwpPopover, printNativePages } from './generated/editors.js?v=1.7.0-four-session-integration';
 import { SYMBOL_ROW, SYMBOL_TABS, SYMBOL_CHUNKS, symbolCells, recentSymbols, rememberSymbol } from './rhwp-exam-symbols.js?v=1.7.0-four-session-integration';
 
-// 문서의 모든 쪽을 엔진 SVG로 그려 숨은 틀에서 인쇄 창을 연다(portable 글자 폭 — 화면용 보조 측정이 켜져 있으면 SVG 그리기가 거부됨).
-export async function printNativePages(bridge, ctx, pdf) {
-  try { await printNativePagesNow(bridge, ctx, pdf); } catch (error) { ctx.message(`인쇄 창을 열지 못했습니다: ${error.message}`); }
-}
-async function printNativePagesNow(bridge, ctx, pdf) {
-  const w = bridge.wasm, d = w.borrowDocumentHandle(), count = d.pageCount();
-  if (!count) { ctx.message('인쇄할 쪽이 없습니다.'); return; }
-  // 1.7.3 보안 점검: 5E_exam과 같이 엔진 SVG를 문서에 쓰기 전에 소독한다(링크는 http(s)만, on*·script·foreignObject 제거).
-  const svgOf = i => safeSvg(typeof w.withPortableMetrics === 'function' ? w.withPortableMetrics(() => d.renderPageSvg(i)) : d.renderPageSvg(i));
-  const mm = v => v / 7200 * 25.4;
-  // F146: 쪽마다 제 구역의 용지 크기로 — getPageDef는 쪽이 아니라 구역 번호를 받으므로 쪽 정보의 구역으로 읽는다(가로 구역·B4 구역이 첫 쪽 크기로 찍히던 것).
-  const sections = new Map(), sizeOfSection = sec => {
-    if (!sections.has(sec)) { let def; try { def = JSON.parse(d.getPageDef(sec)); } catch { def = null; } sections.set(sec, def && def.width > 0 && def.height > 0 ? [mm(def.width), mm(def.height)] : null); }
-    return sections.get(sec);
-  };
-  const sizes = Array.from({ length: count }, (_, i) => {
-    let sec = 0; try { const info = JSON.parse(d.getPageInfo(i)); if (Number.isInteger(info?.sectionIndex)) sec = info.sectionIndex; } catch { /* 구역을 못 읽으면 첫 구역 */ }
-    return sizeOfSection(sec) || sizeOfSection(0) || [210, 297];
-  });
-  const [wmm, hmm] = sizes[0];
-  // 11-06: 쪽마다 SVG 안 이름(body-clip·cell-clip 등)을 다르게 — 같은 문서의 쪽끼리도 이름이 겹쳐 다른 쪽의 잘라내기를 쓸 수 있었다.
-  const unique = (svg, pre) => svg.replace(/\bid="([^"]+)"/g, (m, id) => `id="${pre}${id}"`).replace(/url\(#([^)]+)\)/g, (m, id) => `url(#${pre}${id})`).replace(/(xlink:href|href)="#([^"]+)"/g, (m, attr, id) => `${attr}="#${pre}${id}"`);
-  const pages = Array.from({ length: count }, (_, i) => unique(svgOf(i), `p${i + 1}-`).replace(/<svg\b([^>]*)\swidth="[^"]*"/, '<svg$1').replace(/<svg\b([^>]*)\sheight="[^"]*"/, '<svg$1'));
-  const frame = document.createElement('iframe'); frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'; frame.setAttribute('aria-hidden', 'true'); document.body.append(frame);
-  const out = frame.contentDocument, mmText = ([w, h]) => `${w.toFixed(1)}mm ${h.toFixed(1)}mm`, size = mmText([wmm, hmm]);
-  // 용지 크기마다 이름 있는 쪽 규칙(@page 이름)을 하나씩 — 같은 크기끼리는 규칙을 나눠 쓴다.
-  const kinds = [...new Set(sizes.map(mmText))];
-  const pageRules = kinds.map((k, n) => `@page paper${n}{size:${k};margin:0}.paper${n}{page:paper${n};width:${k.split(' ')[0]};height:${k.split(' ')[1]}}`).join('');
-  out.open(); out.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>시험지</title><style>@page{size:${size};margin:0}html,body{margin:0}.p{break-after:page;overflow:hidden}${pageRules}.p svg{width:100%;height:100%;display:block}</style></head><body>${pages.map((svg, i) => `<div class="p paper${kinds.indexOf(mmText(sizes[i]))}">${svg}</div>`).join('')}</body></html>`); out.close();
-  await new Promise(r => setTimeout(r, 300)); frame.contentWindow.focus(); frame.contentWindow.print();
-  setTimeout(() => frame.remove(), 60000);
-  ctx.message(`${count}쪽 인쇄 창을 열었습니다${pdf ? ' · 인쇄 창에서 「PDF로 저장」을 고르세요' : ''}.`);
-}
+export { printNativePages };
 const HIGHLIGHT = '#fff176';
 
 // 단추: [표시, 설명, 실행] 또는 '|'(나눔줄). 실행은 (ctx, button) => 결과.

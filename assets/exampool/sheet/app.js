@@ -28,6 +28,7 @@ import {questionFromShape,relabelMaterials,adoptBoxMaterial} from './templates.j
 import {createNewQuestionDialog} from './new-question.js';
 import {validateStandard,standardFor,copyStandard,KICE_STANDARD,KICE_ID,exportStandard as exportStandardText,importStandard} from './typeset-standard.js';
 import {createTypesetter} from './typeset.js?v=1018-card';
+import {printExamPages} from '../../../js/generated/editors.js?v=1.7.0-four-session-integration';
 import {ask,openStaticConfirm} from './ask-dialog.js';
 import {createIdeaBoard,renderIdeasList,newBoard,nextBoardTitle,boardMeta,ideaIcon} from './idea-board.js';
 import {qIcon,questionState,progressOf} from './status-icons.js';
@@ -1513,13 +1514,10 @@ async function downloadBlueprint(exam){try{const {blueprintRows,answerRows,shuff
   const X=window.XLSX,book=X.utils.book_new();X.utils.book_append_sheet(book,X.utils.aoa_to_sheet(blueprintRows(qs)),'이원목적분류표');X.utils.book_append_sheet(book,X.utils.aoa_to_sheet(answerRows(qs)),'정답표');
   {const order=shuffledOrder(exam.items,variantSeed(exam)),mark=['①','②','③','④','⑤'];X.utils.book_append_sheet(book,X.utils.aoa_to_sheet([['나형 번호','가형 번호','정답','배점'],...order.map((id,i)=>{const q=qs.find(x=>x.id===id);return [i+1,exam.items.indexOf(id)+1,q.type==='서술형'?'서술형':Number.isInteger(q.answer)?mark[q.answer]:'',Number(q.points)||0];})]),'가나형 대응');}
   const saved=await download(X.write(book,{type:'array',bookType:'xlsx'}),`${exam.title} 이원목적분류표·정답표.xlsx`);status(savedText(saved,'이원목적분류표·정답표(엑셀)'));}catch(e){status(e.message,true);}}
-// 인쇄·PDF: 엔진이 그린 쪽(SVG)을 실제 용지 크기로 인쇄 창에 — PDF는 인쇄 창의 「PDF로 저장」.
-// fit='A4': B4·A3 시험지를 통째로 A4에 줄여 찍는다(10-24 용지 원칙). 용지 비율이 같아 줄바꿈·그림 위치는 그대로, 크기만 약 82%(B4).
-async function printExam(bytes,title,fit=null){typesetter||=makeTypesetter();const drawn=await typesetter.examPagesSvg(bytes),{pages}=drawn;
-  const shrink=fit==='A4'&&drawn.widthMm>211,widthMm=shrink?210:drawn.widthMm,heightMm=shrink?297:drawn.heightMm;
-  const frame=document.createElement('iframe');frame.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0';frame.setAttribute('aria-hidden','true');document.body.append(frame);
-  const doc=frame.contentDocument;doc.open();doc.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${E(title)}</title><style>@page{size:${widthMm.toFixed(1)}mm ${heightMm.toFixed(1)}mm;margin:0}html,body{margin:0}.p{width:${widthMm.toFixed(1)}mm;height:${heightMm.toFixed(1)}mm;page-break-after:always;overflow:hidden}.p svg{display:block;width:100%;height:100%}</style></head><body>${pages.map(svg=>`<div class="p">${svg}</div>`).join('')}</body></html>`);doc.close();
-  await new Promise(r=>setTimeout(r,300));frame.contentWindow.focus();frame.contentWindow.print();status(`${pages.length}쪽 인쇄 창을 열었습니다${shrink?` · A4로 ${Math.round(210/drawn.widthMm*100)}% 줄임`:fit==='A4'?' · 이미 A4라 그대로':''} · PDF는 인쇄 창에서 「PDF로 저장」을 고르세요.`);setTimeout(()=>frame.remove(),60000);}
+async function printExam(bytes,title,fit=null){
+  typesetter||=makeTypesetter();
+  status(await printExamPages(await typesetter.examPagesSvg(bytes),title,fit));
+}
 // 문항 카드 편집기.
 const docked={home:null,next:null};
 const hwpDock={home:null,next:null};
