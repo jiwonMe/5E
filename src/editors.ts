@@ -7,3 +7,14 @@ export { hydrateEditors, mountWorkbench, workbenchView } from './image/presentat
 import './image/presentation/pages.css'
 
 export { createTaskContextMenu } from './image/presentation/task-menu'
+
+// 그림과 한글, 출제 시트가 같은 빌드의 조판·출력 함수를 사용한다.
+export * from './hwp/print'
+export * from './hwp/layout'
+export { createSceneRenderer } from './image/svg/scene'
+export * from './image/svg/core'
+export * from './image/svg/shapes'
+export * from './image/svg/labels'
+export * from './image/svg/formula'
+export * from './image/svg/graph'
+export * from './image/svg/output'

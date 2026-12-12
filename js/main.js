@@ -36,7 +36,7 @@ import { initAiSharing } from './ai-sharing-ui.js?v=1.7.0-four-session-integrati
 
 // ?v= matches index.html so a version bump reloads every module, not just main.
 import { state } from "./state.js?v=1.7.0-four-session-integration";
-import { render, setSmartGuides } from "./render.js?v=1.7.0-four-session-integration";
+import { render, disposeScene, setSmartGuides } from "./render.js?v=1.7.0-four-session-integration";
 import { initViewport, primeCanvasBox, getZoom, screenToWorld, centerView, setCanvasLockMode, zoomPercent, zoomByStep, fitArtboard, fitDefault, setZoomPercent, fitBounds } from "./viewport.js?v=1.7.0-four-session-integration";
 import { initZoomReadoutLifecycle } from "./zoom-readout-lifecycle.js?v=1.7.0-four-session-integration";
 import { initTools, setActiveTool } from "./tools.js?v=1.7.0-four-session-integration";
@@ -174,7 +174,7 @@ let graphEntryMenu = null;
 // 화면은 React가 관리하고 문서 변경과 SVG 좌표 연산은 같은 저장소와 엔진을 사용한다.
 const readyImageControls = imageEditor.connect({
   state, storage: localStorage, pages: pageCommands(state),
-  render, primeCanvasBox, registerEscapeLayer, observeSize: initZoomReadoutLifecycle,
+  render, disposeScene, primeCanvasBox, registerEscapeLayer, observeSize: initZoomReadoutLifecycle,
   undo: () => undo(state), redo: () => redo(state),
   clipboardKey: () => window.fiveEClipboard?.openKey?.(),
   toggleClipboard: () => window.fiveEClipboard?.toggle(),

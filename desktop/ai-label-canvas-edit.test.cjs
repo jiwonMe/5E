@@ -136,14 +136,13 @@ function slice(file, start, end) {
   return source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
 }
 test('selection-locked AI artwork exports even when tracing references are excluded', () => {
-  const code = slice('../js/svg-export.js', 'function isReferenceImage(', '\n/* ----- trigger');
-  const ctx = vm.createContext({}); vm.runInContext(code, ctx);
+  const { isExportHidden } = require('../js/generated/editors.js');
   const s = { layers: [{ id: 1, visible: true }] };
   const image = { type: 'image', layerId: 1, imageSelectionLocked: true, aiLabelEditingBackground: true };
-  assert.equal(ctx.isHidden(s, image, { includeReferenceImages: false }), false);
-  assert.equal(ctx.isHidden(s, { ...image, aiLabelEditingBackground: false }, { includeReferenceImages: false }), true);
-  assert.equal(ctx.isHidden(s, image, { excludeAllImages: true }), true);
-  assert.equal(ctx.isHidden({ layers: [{ id: 1, visible: false }] }, image, {}), true);
+  assert.equal(isExportHidden(s, image, { includeReferenceImages: false }), false);
+  assert.equal(isExportHidden(s, { ...image, aiLabelEditingBackground: false }, { includeReferenceImages: false }), true);
+  assert.equal(isExportHidden(s, image, { excludeAllImages: true }), true);
+  assert.equal(isExportHidden({ layers: [{ id: 1, visible: false }] }, image, {}), true);
 });
 test('AI label insertion locks only the image, selects labels and retains export metadata through JSON', () => {
   const code = slice('../js/image-paste.js', 'function insertImageObject(', '\n/* 외부 모듈용');

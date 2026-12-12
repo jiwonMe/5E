@@ -16,6 +16,7 @@ export interface EditorPorts extends EditorServices {
   zoom(key: string): void
   zoomPercent(): number
   render(state: ImageState, change?: string): void
+  disposeScene(): void
   primeCanvasBox(svg: SVGSVGElement): void
   observeSize(options: { target: SVGSVGElement; refresh(): void }): () => void
   isMac: boolean

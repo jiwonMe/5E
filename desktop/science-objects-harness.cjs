@@ -23,12 +23,30 @@ function read(file) { const p=path.join(root,'js',file);return fs.readFileSync(f
 const LABEL_OFF={deriveLabelLeaderGeometry:()=>null,pointInLabelerBlock:()=>false,leaderRoutePoints:()=>[],sampleLeaderRoute:()=>[],renderLeaderRoutes:()=>{},hasLabelTypography:()=>false,measureLabelTypography:()=>null,nativeLabelBounds:()=>null,nativeLabelPolygon:()=>null,renderLabelTypography:()=>null,renderNativeLabelTypography:()=>null};
 // 앱 코드가 쓰는 공용 도구(되돌리기 기록용 jsonClone)는 import를 지운 대신 여기서 넣어 준다.
 let jsonClone;
-function load(file,names,deps={}) {const context=vm.createContext({document,console,Blob,URL,window:{},jsonClone,...(['templates.js','pick.js','render/scene.js','svg-export.js','render/annotations.js'].includes(file)?{...LABEL_OFF,...lab}:{}),...deps});vm.runInContext(strip(read(file)).replace(/\bimport\.meta\.url\b/g,JSON.stringify(require('node:url').pathToFileURL(path.join(root,'js',file)).href))+`\nglobalThis.result={${names.join(',')}};`,context,{filename:file,timeout:2000});return context.result;}
+function load(file,names,deps={}) {
+  if (file === 'render/scene.js') {
+    // 이 검사에서 그리는 실험 장치만 시험용 문서에 연결한다. 실제 장면의 도형 선택·스타일 적용을 거친다.
+    return svgEngine.createSceneRenderer({
+      paint: { apparatus: deps.renderApparatus },
+      resolveObjectStyle: deps.resolveObjectStyle,
+      isText: o => requireJs('object-types.js').TEXT_MEASURED_TYPES.has(o.type),
+    });
+  }
+  if (file === 'render/annotations.js') return svgEngine.createSvgAnnotations({ ...LABEL_OFF, ...lab, ...deps }, () => document);
+  if (file === 'svg-export.js') deps = { ...deps, createSvgExporter: svgEngine.createSvgExporter };
+  const context=vm.createContext({document,console,Blob,URL,window:{},jsonClone,...(['templates.js','pick.js','svg-export.js'].includes(file)?{...LABEL_OFF,...lab}:{}),...deps});vm.runInContext(strip(read(file)).replace(/\bimport\.meta\.url\b/g,JSON.stringify(require('node:url').pathToFileURL(path.join(root,'js',file)).href))+`\nglobalThis.result={${names.join(',')}};`,context,{filename:file,timeout:2000});return context.result;}
 jsonClone=load('json-clone.js',['jsonClone']).jsonClone;
 const geometry=load('science-geometry.js',['endpointSettings','setEndpointSettings','vesselFill','VOLUME_KINDS','volumeFractionAtHeight','heightAtVolumeFraction','vesselWidthAtHeight','scaleMarks','scaleNumber','thermometerScale']);
-const core=load('render/core.js',['SVG_NS','grayHex','applyDash','oLine','oQuad','oDot','quadPt','cText','hatchVLine','oDashV','makeArrowHead'],{fillSvgTextWithRomanRuns:(n,t)=>{n.textContent=t;}});
+function requireJs(file) {
+  const source = path.join(root, 'js', file);
+  return require(fs.existsSync(source) ? source : path.join(base, 'js', file));
+}
+const svgEngine = requireJs('generated/editors.js');
+const core = svgEngine.createSvgCore({
+  ...requireJs('state.js'), fillSvgTextWithRomanRuns(n,t) { n.textContent=t; },
+}, () => document);
 const styles=load('style-mode.js',['resolveObjectStyle']);
-const fills=load('render/fill.js',['resolveFill','makeFillPattern'],{...core,...styles});
+const fills = svgEngine.createSvgFills(styles.resolveObjectStyle, () => document);
 const deps={...core,...geometry,...fills,DEFAULT_TEXT_SIZE_MM:3,renderGraphLabel:()=>null,makeUprightLabel:()=>null,makeLabelEl:()=>null,withLineLabel:g=>g};
 const illustration=load('render/exam-illustration.js',['EXAM_VESSEL_KINDS','examVesselInterior','drawExamVessel','drawExamThermometer','chromosomeSpread','drawExamChromatids','examNeuronGeometry','drawExamNeuron'],deps);
 const labParts=load('render/exam-lab-parts.js',['EXAM_LAB_PART_KINDS','drawExamLabPart'],deps);

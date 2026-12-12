@@ -23,12 +23,14 @@ const leaderGeometry = load('label-leader-geometry.js', ['deriveLabelLeaderGeome
   estimateLabelBlock: (text, size, pad) => ({ hw: size + pad, hh: size / 2 + pad }), DEFAULT_TEXT_FONT: 'sans-serif', DEFAULT_TEXT_SIZE_MM: 3.7,
 });
 const markers = load('labeler-target.js', ['labelerDotDiameter', 'labelerTargetDots']);
-const core = load('render/core.js', ['SVG_NS', 'grayHex', 'applyDash'], { fillSvgTextWithRomanRuns() {} });
-const annotations = load('render/annotations.js', ['renderLabeler'], {
+const { createSvgAnnotations, createSvgCore } = require('../js/generated/editors.js');
+const documentStub = { createElementNS: (_, tag) => new Element(tag) };
+const core = createSvgCore({ ...require('../js/state.js'), fillSvgTextWithRomanRuns() {} }, () => documentStub);
+const annotations = createSvgAnnotations({
   ...LABEL_OFF, ...leaderGeometry, ...core, ...markers, DEFAULT_TEXT_SIZE_MM: 3.7,
   estimateLabelBlock: (text, size, pad) => ({ hw: size + pad, hh: size / 2 + pad }),
   makeUprightLabel: () => null, hasStyledTextRuns: () => false, DEFAULT_TEXT_FONT: 'sans-serif',
-});
+}, () => documentStub);
 const types = load('object-types.js', ['OBJECT_TYPES', 'SIZE_TYPES', 'BOX_FACE_TYPES', 'POINT_ARRAY_TYPES', 'TEXT_MEASURED_TYPES', 'zOrderObjects', 'ENDPOINT_HANDLE_TYPES', 'LABEL_CAPABLE_TYPES', 'OBJECT_TYPE_IDS', 'LINE_TOL_TYPES']);
 const geometry = load('geometry.js', ['segDist']);
 const picking = load('pick.js', ['getObjectBBox', 'hitTest'], {

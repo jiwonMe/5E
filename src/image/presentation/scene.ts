@@ -71,6 +71,7 @@ export function useScene() {
       stopDrawing()
       stopProjection()
       stopSize()
+      editor.disposeScene()
     }
   }, [editor])
   return surface

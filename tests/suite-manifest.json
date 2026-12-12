@@ -2281,9 +2281,10 @@
     {
       "path": "tests/test-editor-react-browser.cjs",
       "findingIds": [
-        "EDITOR-REACT-INITIAL-DOM"
+        "EDITOR-REACT-INITIAL-DOM",
+        "SVG-SCENE-RECOVERY"
       ],
-      "reason": "그림 편집기에서 첫 화면의 캔버스와 AI 원본 선택을 유지하고, 페이지·묶음 도구·접힌 패널의 동작이 중복되지 않는지 검사합니다."
+      "reason": "그림 편집기에서 첫 화면의 캔버스와 AI 원본 선택을 유지하고, 페이지·묶음 도구·접힌 패널 동작과 SVG 장면 오류 복구·내보내기 분리를 검사합니다."
     },
     {
       "path": "tests/test-page-context-anchor-browser.cjs",

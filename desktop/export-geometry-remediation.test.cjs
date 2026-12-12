@@ -84,16 +84,8 @@ const geometry = loadPreviewModule("geometry.js", [
   "pointInTriangle",
   "evalBezier",
 ]);
-const core = loadPreviewModule("render/core.js", [
-  "SVG_NS",
-  "grayHex",
-  "applyDash",
-  "makeArrowHead",
-  "catmullRomPath",
-  "catmullRomClosedPath",
-  "roundedPolylinePath",
-  "polylineMidpoint",
-], { fillSvgTextWithRomanRuns: noop });
+const { createSvgCore, createShapeRenderer, createSvgExporter } = require("../js/generated/editors.js");
+const core = createSvgCore({ ...require("../js/state.js"), fillSvgTextWithRomanRuns: noop }, () => documentStub);
 const renderSeams = {
   ...core,
   applyGlyphHalo: noop,
@@ -114,7 +106,10 @@ const renderSeams = {
   withBoxLabel: (element) => element,
   withLineLabel: (element) => element,
 };
-const shapes = loadPreviewModule("render/shapes.js", ["renderRect", "renderLine", "getLineDecorationBounds"], renderSeams);
+// 배포용 TypeScript 도형 함수에 기존 내보내기 검사와 같은 글자 측정·채움 규칙을 전달한다.
+const shapes = createShapeRenderer(renderSeams);
+test.before(() => { globalThis.document = documentStub; });
+test.after(() => { delete globalThis.document; });
 const pick = loadPreviewModule("pick.js", ["getObjectBBox"], {
   ...geometry,
   ...objectTypes,
@@ -128,8 +123,9 @@ function renderObject(object) {
   return element;
 }
 
-const exportModule = loadPreviewModule("svg-export.js", ["buildExportSvg", "getContentBounds"], {
-  FS_DIR_SUPPORTED: false,
+const exportModule = createSvgExporter({
+  owner: () => documentStub,
+  isLabApparatus: () => false,
   getObjectBBox: pick.getObjectBBox,
   getLineDecorationBounds: shapes.getLineDecorationBounds,
   makeFillPattern: () => null,
@@ -370,4 +366,15 @@ test("GEO160-008: zero and tiny chromosome endpoints stay normalized and bounded
     assert.ok(bounds.w <= 100 && bounds.h <= 100,
       `length ${length}: bbox must remain bounded, got ${JSON.stringify(bounds)}`);
   }
+});
+
+test("내보내는 자기장 기호와 암상 무늬의 너비·위치를 보존한다", () => {
+  const { createSvgFills } = require("../js/generated/editors.js");
+  const { makeFillPattern } = createSvgFills(object => object, () => documentStub);
+  const pattern = fillStyle => makeFillPattern({ id: "sample", type: "rect", fillStyle, fillDotStyle: "ring" });
+  assert.equal(pattern("dots").children[1].attrs["stroke-width"], "0.35");
+  const cross = pattern("cross").children[1].attrs;
+  assert.equal(Number(cross.x1), 3.2 / 2 - 3.2 * 0.22);
+  assert.equal(Number(cross.x2), 3.2 / 2 + 3.2 * 0.22);
+  assert.equal(Number(pattern("vees").children[3].attrs.x2), 3.2 * 0.72);
 });
