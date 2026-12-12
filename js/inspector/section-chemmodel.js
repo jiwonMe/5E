@@ -9,7 +9,7 @@
  */
 
 import { jsonClone } from "../json-clone.js?v=1.7.0-four-session-integration";
-import { makeSection } from "./widgets.js?v=1.7.0-four-session-integration";
+import { mountScienceFields } from "./widgets.js?v=1.7.0-four-session-integration";
 import { MOLECULES, VALENCE, CHEMMODEL_KINDS } from "../render/chemmodel.js?v=1.7.0-four-session-integration";
 
 const KIND_LABELS = [
@@ -30,111 +30,65 @@ const CELLS = [
 /* ----- 행 만들기 -----
  * kinds: 이 행이 보이는 갈래 목록. 비우면 항상 보인다.
  */
-function row(body, labelText, kinds, title) {
-  const r = document.createElement("div");
-  r.className = "insp-row";
-  const l = document.createElement("label");
-  l.className = "insp-field-label";
-  l.textContent = labelText;
-  r.appendChild(l);
-  if (title) r.title = title;
-  r.dataset.kinds = (kinds || []).join(",");
-  body.appendChild(r);
-  return r;
-}
-
-function textRow(body, labelText, kinds, title, placeholder) {
-  const r = row(body, labelText, kinds, title);
-  const inp = document.createElement("input");
-  inp.type = "text";
-  inp.className = "insp-input";
-  if (placeholder) inp.placeholder = placeholder;
-  r.appendChild(inp);
-  return inp;
-}
-
-function numRow(body, labelText, kinds, step, min, max, title) {
-  const r = row(body, labelText, kinds, title);
-  const inp = document.createElement("input");
-  inp.type = "number";
-  inp.step = String(step);
-  inp.min = String(min);
-  if (max != null) inp.max = String(max);
-  inp.className = "insp-input";
-  r.appendChild(inp);
-  return inp;
-}
-
-function selectRow(body, labelText, kinds, options, title) {
-  const r = row(body, labelText, kinds, title);
-  const sel = document.createElement("select");
-  sel.className = "insp-input";
-  options.forEach(([v, t]) => {
-    const o = document.createElement("option");
-    o.value = v; o.textContent = t;
-    sel.appendChild(o);
-  });
-  r.appendChild(sel);
-  return sel;
-}
-
-function checkRow(body, labelText, kinds, title) {
-  const r = row(body, labelText, kinds, title);
-  const cb = document.createElement("input");
-  cb.type = "checkbox";
-  r.appendChild(cb);
-  return cb;
-}
-
 export function initChemModelSection(state) {
   const content = document.getElementById("inspector-content");
   if (!content) return;
 
-  const body = document.createElement("div");
-  body.className = "insp-body";
-
-  // ----- 갈래 (항상 보임) -----
-  const kindSel = selectRow(body, "갈래", [], KIND_LABELS, "원자·껍질·격자·분자·전자점식 중 무엇을 그릴지 고릅니다.");
-
-  // ----- atom · shell · lewis 공용: 원소 기호 -----
-  const symInp = textRow(
-    body, "원소 기호", ["atom", "shell", "lewis"],
-    `전자점식에서는 원자가 전자 수가 자동으로 정해집니다(${Object.keys(VALENCE).join(" ")}).\n표에 없는 기호는 4개로 봅니다.`,
-    "O"
-  );
-
-  // ----- atom -----
-  const shadeCb = checkRow(body, "입체 음영", ["atom"], "기출의 원자는 평면 원이 아니라 하이라이트가 있는 구입니다. 끄면 평면 회색 원이 됩니다.");
-
-  // ----- shell -----
-  const shellsInp = textRow(body, "껍질 배치", ["shell"], "“2,8,2”처럼 넣으면 껍질 수와 전자 각도가 자동 배분됩니다.", "2,8,2");
-  const dashedCb = checkRow(body, "껍질 점선", ["shell"], "껍질 원을 점선으로 그립니다.");
-
-  // ----- lattice -----
-  const cellSel = selectRow(body, "구조", ["lattice"], CELLS, null);
-  const ballInp = numRow(body, "구슬 크기", ["lattice"], 0.1, 0.5, 3.4, "공-막대 보기의 구슬 반지름입니다(잘린 보기에서는 구조별 접촉 반지름을 씁니다).");
-  const edgeCb = checkRow(body, "모서리", ["lattice"], "단위 격자의 모서리를 그립니다. 뒤로 가려지는 모서리는 점선입니다.");
-  const cutCb = checkRow(body, "잘린 보기", ["lattice"], "공간채움 절단면입니다 — 보이는 면 3개에 잘린 단면(사분원·원)이 평평하게 보입니다.");
-
-  // ----- molecule -----
-  const molSel = selectRow(
-    body, "분자", ["molecule"],
-    Object.keys(MOLECULES).map((k) => [k, `${k}  ${MOLECULES[k].ko}`]),
-    "분자를 바꾸면 결합각도 그 분자의 기본값으로 되돌아갑니다."
-  );
-  const angInp = numRow(body, "결합각", ["molecule"], 0.5, 60, 180, "굽은형·삼각뿔형처럼 각이 있는 분자에서만 모양이 바뀝니다.");
-  const bondInp = numRow(body, "결합 길이", ["molecule"], 0.5, 3, 14, "중심 원자와 리간드 사이 거리입니다(부품 좌표 기준).");
-  const geoCb = checkRow(body, "구조 이름", ["molecule"], "화학식 아래에 한글 이름과 구조 이름을 넣습니다.");
-
-  // ----- lewis -----
-  const bracketCb = checkRow(body, "대괄호 [ ]", ["lewis"], "이온을 나타낼 때 씁니다.");
-  const chargeInp = textRow(body, "전하", ["lewis"], "대괄호를 켰을 때 오른쪽 위에 붙습니다. 예) 2-", "2-");
-
-  const rows = Array.from(body.querySelectorAll(".insp-row"));
-
-  const section = makeSection("원자·모형", body);
-  section.style.display = "none";
-  content.appendChild(section);
+  const form = mountScienceFields("chemmodel", {
+    kindSel: {
+      type: "select", label: "갈래", options: KIND_LABELS, kinds: "",
+      title: "원자·껍질·격자·분자·전자점식 중 무엇을 그릴지 고릅니다.",
+    },
+    symInp: {
+      type: "text", label: "원소 기호", placeholder: "O", kinds: "atom,shell,lewis",
+      title: `전자점식에서는 원자가 전자 수가 자동으로 정해집니다(${Object.keys(VALENCE).join(" ")}).\n표에 없는 기호는 4개로 봅니다.`,
+    },
+    shadeCb: {
+      type: "checkbox", label: "입체 음영", kinds: "atom",
+      title: "기출의 원자는 평면 원이 아니라 하이라이트가 있는 구입니다. 끄면 평면 회색 원이 됩니다.",
+    },
+    shellsInp: {
+      type: "text", label: "껍질 배치", placeholder: "2,8,2", kinds: "shell",
+      title: "“2,8,2”처럼 넣으면 껍질 수와 전자 각도가 자동 배분됩니다.",
+    },
+    dashedCb: { type: "checkbox", label: "껍질 점선", kinds: "shell", title: "껍질 원을 점선으로 그립니다." },
+    cellSel: { type: "select", label: "구조", options: CELLS, kinds: "lattice" },
+    ballInp: {
+      type: "number", label: "구슬 크기", step: 0.1, min: 0.5, max: 3.4, kinds: "lattice",
+      title: "공-막대 보기의 구슬 반지름입니다(잘린 보기에서는 구조별 접촉 반지름을 씁니다).",
+    },
+    edgeCb: {
+      type: "checkbox", label: "모서리", kinds: "lattice",
+      title: "단위 격자의 모서리를 그립니다. 뒤로 가려지는 모서리는 점선입니다.",
+    },
+    cutCb: {
+      type: "checkbox", label: "잘린 보기", kinds: "lattice",
+      title: "공간채움 절단면입니다 — 보이는 면 3개에 잘린 단면(사분원·원)이 평평하게 보입니다.",
+    },
+    molSel: {
+      type: "select", label: "분자", options: Object.keys(MOLECULES).map(key => [key, key + "  " + MOLECULES[key].ko]), kinds: "molecule",
+      title: "분자를 바꾸면 결합각도 그 분자의 기본값으로 되돌아갑니다.",
+    },
+    angInp: {
+      type: "number", label: "결합각", step: 0.5, min: 60, max: 180, kinds: "molecule",
+      title: "굽은형·삼각뿔형처럼 각이 있는 분자에서만 모양이 바뀝니다.",
+    },
+    bondInp: {
+      type: "number", label: "결합 길이", step: 0.5, min: 3, max: 14, kinds: "molecule",
+      title: "중심 원자와 리간드 사이 거리입니다(부품 좌표 기준).",
+    },
+    geoCb: { type: "checkbox", label: "구조 이름", kinds: "molecule", title: "화학식 아래에 한글 이름과 구조 이름을 넣습니다." },
+    bracketCb: { type: "checkbox", label: "대괄호 [ ]", kinds: "lewis", title: "이온을 나타낼 때 씁니다." },
+    chargeInp: {
+      type: "text", label: "전하", placeholder: "2-", kinds: "lewis",
+      title: "대괄호를 켰을 때 오른쪽 위에 붙습니다. 예) 2-",
+    },
+  });
+  const {
+    kindSel, symInp, shadeCb, shellsInp, dashedCb, cellSel, ballInp,
+    edgeCb, cutCb, molSel, angInp, bondInp, geoCb, bracketCb, chargeInp,
+  } = form.inputs;
+  const rows = Object.values(form.rows);
 
   function selected() {
     const s = state.get();
@@ -209,8 +163,7 @@ export function initChemModelSection(state) {
 
   function sync() {
     const o = selected();
-    if (!o) { section.style.display = "none"; return; }
-    section.style.display = "";
+    if (!o) return;
 
     const kind = CHEMMODEL_KINDS.includes(o.kind) ? o.kind : "atom";
     // 고른 갈래의 행만 보인다(kinds 가 비면 항상 보임).

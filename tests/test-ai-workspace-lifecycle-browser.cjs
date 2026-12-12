@@ -45,25 +45,20 @@ test('ARCH-160-01: 100 empty workspace removals dispose DOM, controller, and reg
     const controllers = [];
     const initialize = (_state, options) => {
       created += 1;
-      let tabs = [];
-      if (created === 1) {
-        const row = document.createElement('div');
-        row.className = 'ai-task-tab';
-        row.dataset.tabId = 'primary-task';
-        row.innerHTML = '<button class="ai-task-tab-select" aria-pressed="true">Primary</button><button class="ai-task-delete">Delete</button>';
-        tabs = [row];
-      }
+      let tabs = created === 1 ? [{
+        id: 'primary-task', title: 'Primary', state: 'idle', stateLabel: '대기', hint: '', timing: '',
+      }] : [];
       options.navigationChanged(tabs);
       const controller = {
         options,
         ready: Promise.resolve(),
-        activeTask: () => tabs[0]?.dataset.tabId || null,
-        ownsTask: (id) => tabs.some((tab) => tab.dataset.tabId === id),
+        activeTask: () => tabs[0]?.id || null,
+        ownsTask: (id) => tabs.some((tab) => tab.id === id),
         batchOwner: id => ({scope:{sessionId:'5e',workspaceId:options.clientScope||'main'},taskId:id}),
-        ownsBatchOwner: owner => tabs.some(tab=>tab.dataset.tabId===owner.taskId)&&owner.scope.workspaceId===(options.clientScope||'main'),
+        ownsBatchOwner: owner => tabs.some(tab=>tab.id===owner.taskId)&&owner.scope.workspaceId===(options.clientScope||'main'),
         selectTask() {},
         checkpointForClose: async () => ({ recovered: true, hasWork: tabs.length > 0 }),
-        sharingSnapshot: async () => ({ tabs: tabs.map((tab) => ({ id: tab.dataset.tabId })) }),
+        sharingSnapshot: async () => ({ tabs: tabs.map((tab) => ({ id: tab.id })) }),
         open: async () => {},
         close() {},
         dispose() { disposed += 1; },
@@ -142,14 +137,9 @@ test('ARCH-160-01: disposed workspaces cannot reactivate when deferred recovery 
     let serial = 0;
     const initialize = (_state, options) => {
       serial += 1;
-      let tabs = [];
-      if (serial === 1) {
-        const row = document.createElement('div');
-        row.className = 'ai-task-tab';
-        row.dataset.tabId = 'primary-task';
-        row.innerHTML = '<button class="ai-task-tab-select" aria-pressed="true">Primary</button><button class="ai-task-delete">Delete</button>';
-        tabs = [row];
-      }
+      let tabs = serial === 1 ? [{
+        id: 'primary-task', title: 'Primary', state: 'idle', stateLabel: '대기', hint: '', timing: '',
+      }] : [];
       let resolveReady;
       let rejectReady;
       const ready = serial === 1 ? Promise.resolve() : new Promise((resolve, reject) => {
@@ -159,13 +149,13 @@ test('ARCH-160-01: disposed workspaces cannot reactivate when deferred recovery 
       options.navigationChanged(tabs);
       const controller = {
         options, ready, resolveReady, rejectReady,
-        activeTask: () => tabs[0]?.dataset.tabId || null,
-        ownsTask: (id) => tabs.some((tab) => tab.dataset.tabId === id),
+        activeTask: () => tabs[0]?.id || null,
+        ownsTask: (id) => tabs.some((tab) => tab.id === id),
         batchOwner: id => ({scope:{sessionId:'5e',workspaceId:options.clientScope||'main'},taskId:id}),
-        ownsBatchOwner: owner => tabs.some(tab=>tab.dataset.tabId===owner.taskId)&&owner.scope.workspaceId===(options.clientScope||'main'),
+        ownsBatchOwner: owner => tabs.some(tab=>tab.id===owner.taskId)&&owner.scope.workspaceId===(options.clientScope||'main'),
         selectTask() {}, dispose() {}, close() {}, attachReference() {}, open: async () => {},
         setEmptyWorkflow(kind) { options.panel.dataset.aiWorkflow=kind;workflowWrites.push({scope:options.clientScope,connected:options.panel.isConnected,kind});return true; },
-        sharingSnapshot: async () => ({ tabs: tabs.map((tab) => ({ id: tab.dataset.tabId })) }),
+        sharingSnapshot: async () => ({ tabs: tabs.map((tab) => ({ id: tab.id })) }),
         deleteAll() {
           tabs = [];
           options.navigationChanged(tabs);

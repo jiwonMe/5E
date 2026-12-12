@@ -11,7 +11,7 @@
  */
 
 import { jsonClone } from "../json-clone.js?v=1.7.0-four-session-integration";
-import { makeSection } from "./widgets.js?v=1.7.0-four-session-integration";
+import { mountScienceFields } from "./widgets.js?v=1.7.0-four-session-integration";
 import { ORBITAL_CAPACITY } from "../render/orbital.js?v=1.7.0-four-session-integration";
 
 const KINDS = [["box", "오비탈 상자"], ["shape", "오비탈 모양"]];
@@ -22,97 +22,28 @@ const SHAPES = [
   ["py", "p 오비탈 (y축·깊이)"],
 ];
 
-function row(labelText, title) {
-  const r = document.createElement("div");
-  r.className = "insp-row";
-  const l = document.createElement("label");
-  l.className = "insp-field-label";
-  l.textContent = labelText;
-  r.appendChild(l);
-  if (title) r.title = title;
-  return r;
-}
-
-function selectRow(labelText, options, title) {
-  const r = row(labelText, title);
-  const sel = document.createElement("select");
-  sel.className = "insp-input";
-  options.forEach(([v, t]) => {
-    const o = document.createElement("option");
-    o.value = v; o.textContent = t;
-    sel.appendChild(o);
-  });
-  r.appendChild(sel);
-  return { row: r, sel };
-}
-
-function numberRow(labelText, { step, min, max, unit, title }) {
-  const r = row(labelText, title);
-  const inp = document.createElement("input");
-  inp.type = "number";
-  inp.className = "insp-input";
-  if (step != null) inp.step = String(step);
-  if (min != null) inp.min = String(min);
-  if (max != null) inp.max = String(max);
-  r.appendChild(inp);
-  if (unit) {
-    const u = document.createElement("span");
-    u.className = "insp-unit";
-    u.textContent = unit;
-    r.appendChild(u);
-  }
-  return { row: r, inp };
-}
-
-function checkRow(labelText, title) {
-  const r = row(labelText, title);
-  const cb = document.createElement("input");
-  cb.type = "checkbox";
-  cb.className = "insp-cb";
-  r.appendChild(cb);
-  return { row: r, cb };
-}
-
 export function initOrbitalSection(state) {
   const content = document.getElementById("inspector-content");
   if (!content) return;
 
-  const body = document.createElement("div");
-  body.className = "insp-body";
-
-  // ----- 종류 (맨 위) -----
-  const kindF = selectRow("종류", KINDS, "오비탈 상자(전자 배치)와 오비탈 모양(공간 그림) 중 고릅니다.");
-  body.appendChild(kindF.row);
-
-  // ----- kind:"box" -----
-  const elecF = numberRow("전자 수", {
-    step: 1, min: 1, max: ORBITAL_CAPACITY,
-    title: `전자 수만 넣으면 아우프바우·훈트 규칙대로 스핀 화살표가 채워집니다.\n1s · 2s · 2p · 3s · 3p 순서, 최대 ${ORBITAL_CAPACITY}개.`,
+  const form = mountScienceFields("orbital", {
+    kindSel: { type: "select", label: "종류", options: KINDS, title: "오비탈 상자(전자 배치)와 오비탈 모양(공간 그림) 중 고릅니다." },
+    elecInp: {
+      type: "number", label: "전자 수", step: 1, min: 1, max: ORBITAL_CAPACITY,
+      title: `전자 수만 넣으면 아우프바우·훈트 규칙대로 스핀 화살표가 채워집니다.\n1s · 2s · 2p · 3s · 3p 순서, 최대 ${ORBITAL_CAPACITY}개.`,
+    },
+    labCb: {
+      type: "checkbox", label: "오비탈 이름", className: "insp-cb",
+      title: "칸 아래에 1s · 2s · 2p … 이름을 붙입니다.",
+    },
+    shapeSel: { type: "select", label: "모양", options: SHAPES, title: "p 오비탈은 두 로브가 핵에서 만나는 물방울꼴입니다." },
+    axisCb: { type: "checkbox", label: "3축", className: "insp-cb", title: "x · z · y 세 축을 함께 그립니다." },
+    nodeCb: { type: "checkbox", label: "마디면", className: "insp-cb", title: "전자 밀도가 0인 마디면을 점선으로 표시합니다." },
+    symCb: { type: "checkbox", label: "기호", className: "insp-cb", title: "s · p_z 같은 오비탈 기호(와 축 이름)를 표시합니다." },
   });
-  body.appendChild(elecF.row);
-
-  const labF = checkRow("오비탈 이름", "칸 아래에 1s · 2s · 2p … 이름을 붙입니다.");
-  body.appendChild(labF.row);
-
-  // ----- kind:"shape" -----
-  const shapeF = selectRow("모양", SHAPES, "p 오비탈은 두 로브가 핵에서 만나는 물방울꼴입니다.");
-  body.appendChild(shapeF.row);
-
-  const axisF = checkRow("3축", "x · z · y 세 축을 함께 그립니다.");
-  body.appendChild(axisF.row);
-
-  const nodeF = checkRow("마디면", "전자 밀도가 0인 마디면을 점선으로 표시합니다.");
-  body.appendChild(nodeF.row);
-
-  const symF = checkRow("기호", "s · p_z 같은 오비탈 기호(와 축 이름)를 표시합니다.");
-  body.appendChild(symF.row);
-
-  const BOX_ROWS = [elecF.row, labF.row];
-  const SHAPE_ROWS = [shapeF.row, axisF.row, nodeF.row, symF.row];
-
-  const section = makeSection("오비탈", body);
-  section.style.display = "none";
-  content.appendChild(section);
+  const { kindSel, elecInp, labCb, shapeSel, axisCb, nodeCb, symCb } = form.inputs;
+  const BOX_ROWS = [form.rows.elecInp, form.rows.labCb];
+  const SHAPE_ROWS = [form.rows.shapeSel, form.rows.axisCb, form.rows.nodeCb, form.rows.symCb];
 
   function selected() {
     const s = state.get();
@@ -136,53 +67,52 @@ export function initOrbitalSection(state) {
     });
   }
 
-  kindF.sel.addEventListener("change", () => {
-    commit((t) => { t.kind = kindF.sel.value === "box" ? "box" : "shape"; });
+  kindSel.addEventListener("change", () => {
+    commit((t) => { t.kind = kindSel.value === "box" ? "box" : "shape"; });
   });
-  elecF.inp.addEventListener("change", () => {
-    const v = Math.round(Number(elecF.inp.value));
+  elecInp.addEventListener("change", () => {
+    const v = Math.round(Number(elecInp.value));
     if (!isFinite(v) || v < 1) return;
     commit((t) => { t.electrons = Math.min(ORBITAL_CAPACITY, v); });
   });
-  labF.cb.addEventListener("change", () => {
-    commit((t) => { t.showOrbitalLabels = labF.cb.checked; });
+  labCb.addEventListener("change", () => {
+    commit((t) => { t.showOrbitalLabels = labCb.checked; });
   });
-  shapeF.sel.addEventListener("change", () => {
-    commit((t) => { t.orbital = shapeF.sel.value; });
+  shapeSel.addEventListener("change", () => {
+    commit((t) => { t.orbital = shapeSel.value; });
   });
-  axisF.cb.addEventListener("change", () => {
-    commit((t) => { t.showAxis = axisF.cb.checked; });
+  axisCb.addEventListener("change", () => {
+    commit((t) => { t.showAxis = axisCb.checked; });
   });
-  nodeF.cb.addEventListener("change", () => {
-    commit((t) => { t.showNode = nodeF.cb.checked; });
+  nodeCb.addEventListener("change", () => {
+    commit((t) => { t.showNode = nodeCb.checked; });
   });
-  symF.cb.addEventListener("change", () => {
-    commit((t) => { t.showSymbol = symF.cb.checked; });
+  symCb.addEventListener("change", () => {
+    commit((t) => { t.showSymbol = symCb.checked; });
   });
 
   function sync() {
     const o = selected();
-    if (!o) { section.style.display = "none"; return; }
-    section.style.display = "";
+    if (!o) return;
 
     const isBox = o.kind === "box";
-    if (document.activeElement !== kindF.sel) kindF.sel.value = isBox ? "box" : "shape";
+    if (document.activeElement !== kindSel) kindSel.value = isBox ? "box" : "shape";
     BOX_ROWS.forEach((r) => { r.style.display = isBox ? "" : "none"; });
     SHAPE_ROWS.forEach((r) => { r.style.display = isBox ? "none" : ""; });
 
     if (isBox) {
       // 편집 중인 칸은 건드리지 않는다(입력 중 커서가 튀는 것 방지).
-      if (document.activeElement !== elecF.inp) {
-        elecF.inp.value = Number.isFinite(o.electrons) ? o.electrons : 8;
+      if (document.activeElement !== elecInp) {
+        elecInp.value = Number.isFinite(o.electrons) ? o.electrons : 8;
       }
-      labF.cb.checked = o.showOrbitalLabels !== false;
+      labCb.checked = o.showOrbitalLabels !== false;
     } else {
-      if (document.activeElement !== shapeF.sel) {
-        shapeF.sel.value = SHAPES.some(([v]) => v === o.orbital) ? o.orbital : "pz";
+      if (document.activeElement !== shapeSel) {
+        shapeSel.value = SHAPES.some(([v]) => v === o.orbital) ? o.orbital : "pz";
       }
-      axisF.cb.checked = o.showAxis !== false;
-      nodeF.cb.checked = o.showNode !== false;
-      symF.cb.checked = o.showSymbol !== false;
+      axisCb.checked = o.showAxis !== false;
+      nodeCb.checked = o.showNode !== false;
+      symCb.checked = o.showSymbol !== false;
     }
   }
 

@@ -1,4 +1,4 @@
-import { workspaceLocks } from './generated/workspace.js';
+import { workspaceLocks } from './generated/workspace.js?v=1.7.0-four-session-integration';
 
 // 그림 화면(body>.app) 잠금은 「위를 덮은 칸이 지금 실제로 보이는지」만으로 정한다.
 // 예전에는 출제 칸·조판 창·전환 줄이 저마다 잠금을 켜고 끄며 서로의 상태를 짐작해서, 전환 중 ✕(H1)나

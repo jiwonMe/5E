@@ -28,103 +28,64 @@ function commit(state, prop, value) {
   });
 }
 
-function row(body, labelText) {
-  const r = document.createElement("div");
-  r.className = "insp-row";
-  const lbl = document.createElement("label");
-  lbl.className = "insp-field-label";
-  lbl.textContent = labelText;
-  r.appendChild(lbl);
-  body.appendChild(r);
-  return r;
-}
-
-function numberRow(body, labelText, onFire, { min, max, step }) {
-  const r = row(body, labelText);
-  const inp = document.createElement("input");
-  inp.type = "number"; inp.className = "insp-input";
-  inp.min = min; inp.max = max; inp.step = step;
-  const fire = () => {
-    const v = Number(inp.value);
-    if (!Number.isFinite(v)) return;
-    onFire(Math.min(max, Math.max(min, v)));
-  };
-  inp.addEventListener("input", fire);
-  inp.addEventListener("change", fire);
-  r.appendChild(inp);
-  return { row: r, inp };
-}
-
-function selectRow(body, labelText, options, onPick) {
-  const r = row(body, labelText);
-  const sel = document.createElement("select");
-  sel.className = "insp-input";
-  options.forEach(([v, t]) => {
-    const op = document.createElement("option");
-    op.value = v; op.textContent = t; sel.appendChild(op);
-  });
-  r.appendChild(sel);
-  sel.addEventListener("change", () => onPick(sel.value));
-  return { row: r, sel };
-}
-
-function checkRow(body, labelText, onToggle) {
-  const r = row(body, labelText);
-  const cb = document.createElement("input");
-  cb.type = "checkbox";
-  r.appendChild(cb);
-  cb.addEventListener("change", () => onToggle(cb.checked));
-  return { row: r, cb };
-}
-
 export function buildApparatusSection(ctx) {
   const { state } = ctx;
-  // makeSection(title, bodyEl) 은 <details> 하나를 돌려준다 — 본문 요소를 만들어 넘긴다.
-  const body = document.createElement("div");
-  body.className = "insp-body";
-  const section = makeSection("기구 설정", body);
+  const fields = [];
+  function register(spec, onChange, live = false) {
+    const view = {};
+    fields.push({ spec, onChange, live, view });
+    return view;
+  }
+  function numberRow(label, apply, { min, max, step }) {
+    return register({ type: "number", label, min, max, step }, input => {
+      const value = Number(input.value);
+      if (Number.isFinite(value)) apply(Math.min(max, Math.max(min, value)));
+    }, true);
+  }
+  const selectRow = (label, options, apply) =>
+    register({ type: "select", label, options }, input => apply(input.value));
+  const checkRow = (label, apply) =>
+    register({ type: "checkbox", label }, input => apply(input.checked));
 
   /* ----- 슬릿 ----- */
-  const slitCount = numberRow(body, "틈 개수", (v) => commit(state, "slits", Math.round(v)),
+  const slitCount = numberRow("틈 개수", (v) => commit(state, "slits", Math.round(v)),
     { min: 1, max: 12, step: 1 });
-  const slitLen = numberRow(body, "틈 길이(mm)", (v) => commit(state, "slitLen", v),
+  const slitLen = numberRow("틈 길이(mm)", (v) => commit(state, "slitLen", v),
     { min: 0.2, max: 40, step: 0.2 });
-  const slitGap = numberRow(body, "틈 간격(mm)", (v) => commit(state, "slitGap", v),
+  const slitGap = numberRow("틈 간격(mm)", (v) => commit(state, "slitGap", v),
     { min: 0.4, max: 40, step: 0.2 });
 
   /* ----- 장치 상자 ----- */
-  const termCount = numberRow(body, "단자 개수", (v) => commit(state, "terminals", Math.round(v)),
+  const termCount = numberRow("단자 개수", (v) => commit(state, "terminals", Math.round(v)),
     { min: 0, max: 6, step: 1 });
-  const termSide = selectRow(body, "단자 위치", [
+  const termSide = selectRow("단자 위치", [
     ["bottom", "아래"], ["top", "위"], ["left", "왼쪽"], ["right", "오른쪽"],
   ], (v) => commit(state, "termSide", v));
-  const plusMinus = checkRow(body, "+ − 표기", (v) => commit(state, "plusMinus", v));
-  const emit = selectRow(body, "빛 나가는 쪽", [
+  const plusMinus = checkRow("+ − 표기", (v) => commit(state, "plusMinus", v));
+  const emit = selectRow("빛 나가는 쪽", [
     ["", "없음"], ["right", "오른쪽"], ["left", "왼쪽"],
   ], (v) => commit(state, "emit", v || undefined));
 
   /* ----- 스피커 · 자석 · 트랜지스터 · 온도계 ----- */
-  const facing = selectRow(body, "향하는 쪽", [["right", "오른쪽"], ["left", "왼쪽"]],
+  const facing = selectRow("향하는 쪽", [["right", "오른쪽"], ["left", "왼쪽"]],
     (v) => commit(state, "facing", v));
-  const waves = checkRow(body, "소리 표시", (v) => commit(state, "showWaves", v));
-  const north = selectRow(body, "N극 위치", [["left", "왼쪽·위"], ["right", "오른쪽·아래"]],
+  const waves = checkRow("소리 표시", (v) => commit(state, "showWaves", v));
+  const north = selectRow("N극 위치", [["left", "왼쪽·위"], ["right", "오른쪽·아래"]],
     (v) => commit(state, "northSide", v));
-  const npn = selectRow(body, "형식", [["npn", "npn"], ["pnp", "pnp"]],
+  const npn = selectRow("형식", [["npn", "npn"], ["pnp", "pnp"]],
     (v) => commit(state, "variant", v));
-  const circled = checkRow(body, "원 두르기", (v) => commit(state, "circled", v));
-  const level = numberRow(body, "눈금 높이(0~1)", (v) => commit(state, "level", v),
+  const circled = checkRow("원 두르기", (v) => commit(state, "circled", v));
+  const level = numberRow("눈금 높이(0~1)", (v) => commit(state, "level", v),
     { min: 0, max: 1, step: 0.05 });
-  const stripes = numberRow(body, "무늬 줄 수", (v) => commit(state, "stripes", Math.round(v)),
+  const stripes = numberRow("무늬 줄 수", (v) => commit(state, "stripes", Math.round(v)),
     { min: 1, max: 21, step: 2 });
-  const leafSpread = numberRow(body, "금속박 벌어짐(0~1)", (v) => commit(state, "leafSpread", v),
+  const leafSpread = numberRow("금속박 벌어짐(0~1)", (v) => commit(state, "leafSpread", v),
     { min: 0, max: 1, step: 0.05 });
 
-  const appearance = selectRow(body, "그림 표현", [["diagram", "단순 도식"], ["exam", "유리 온도계 삽화"]], v => commit(state, "illustrationStyle", v));
-  const temperatureMode = selectRow(body, "온도계 설정", [["height", "기둥 비율"], ["value", "온도(°C)"]], v => commit(state, "temperatureMode", v));
+  const appearance = selectRow("그림 표현", [["diagram", "단순 도식"], ["exam", "유리 온도계 삽화"]], v => commit(state, "illustrationStyle", v));
+  const temperatureMode = selectRow("온도계 설정", [["height", "기둥 비율"], ["value", "온도(°C)"]], v => commit(state, "temperatureMode", v));
   function temperatureRow(label, prop, fallback, min, max) {
-    const r = row(body, label), inp = document.createElement("input");
-    inp.type = "number"; inp.className = "insp-input"; inp.min = min; inp.max = max; inp.step = 1; r.appendChild(inp);
-    inp.addEventListener("change", () => {
+    const view = register({ type: "number", label, min, max, step: 1 }, inp => {
       if (!inp.value.trim()) return;
       const v = Number(inp.value); if (!Number.isFinite(v)) return;
       const s = state.get(), ids = s.selectedIds || [];
@@ -135,29 +96,40 @@ export function buildApparatusSection(ctx) {
       if (prop === "temperatureMin" && n >= scale.max || prop === "temperatureMax" && n <= scale.min) { inp.value = o[prop] ?? fallback; return; }
       commit(state, prop, prop === "temperature" ? Math.max(scale.min, Math.min(scale.max, n)) : n);
     });
-    return { row: r, inp, prop, fallback };
+    return Object.assign(view, { prop, fallback });
   }
   const temperature = temperatureRow("온도(°C)", "temperature", 55, -10000, 10000);
   const tMin = temperatureRow("최솟값(°C)", "temperatureMin", 0, -10000, 10000);
   const tMax = temperatureRow("최댓값(°C)", "temperatureMax", 100, -10000, 10000);
   const tStep = temperatureRow("눈금 간격(°C)", "temperatureStep", 20, 0.1, 10000);
-  const tNumbers = checkRow(body, "온도 숫자", v => commit(state, "showTemperatureNumbers", v));
+  const tNumbers = checkRow("온도 숫자", v => commit(state, "showTemperatureNumbers", v));
 
   /* Separate parts retain independent geometry when assembled with vessels. */
-  const holes = numberRow(body, "마개 구멍 수", v => commit(state, "holeCount", Math.round(v)), { min: 0, max: 3, step: 1 });
-  const taper = numberRow(body, "마개 경사(비율)", v => commit(state, "taper", v), { min: 0, max: 0.3, step: 0.01 });
-  const liquid = numberRow(body, "액면 높이(0~1)", v => commit(state, "liquid", v), { min: 0, max: 1, step: 0.05 });
-  const valve = numberRow(body, "밸브 각도(°)", v => commit(state, "valveAngle", v), { min: 0, max: 90, step: 5 });
-  const bend = numberRow(body, "굽힘 높이(비율)", v => commit(state, "bendAt", v), { min: 0.15, max: 0.8, step: 0.01 });
-  const tubeWidth = numberRow(body, "유리관 굵기(비율)", v => commit(state, "tubeWidthRatio", v), { min: 0.02, max: 0.16, step: 0.01 });
-  const plateDepth = numberRow(body, "금속판 두께(비율)", v => commit(state, "depthRatio", v), { min: 0.02, max: 0.2, step: 0.01 });
-  const loop = numberRow(body, "교반 고리 폭(비율)", v => commit(state, "loopRatio", v), { min: 0.25, max: 0.85, step: 0.05 });
-  const bodyRatio = numberRow(body, "깔때기 본체 높이(비율)", v => commit(state, "funnelBodyRatio", v), { min: 0.2, max: 1, step: 0.05 });
-  const route = selectRow(body, "관 형태", [["elbow", "한 번 굽힘"], ["bridge", "양쪽 굽힘"]], v => commit(state, "tubeRoute", v));
-  const inlet = numberRow(body, "입구 쪽 다리 길이(비율)", v => commit(state, "inletDepth", v), { min: 0.05, max: 0.8, step: 0.05 });
-  const PART_FIELDS = [bodyRatio, route, inlet, holes, taper, liquid, valve, bend, tubeWidth, plateDepth, loop];
-  const ALL = [...PART_FIELDS, slitCount, slitLen, slitGap, termCount, termSide, plusMinus, emit,
-    facing, waves, north, npn, circled, level, stripes, leafSpread, temperatureMode, temperature, tMin, tMax, tStep, tNumbers, appearance];
+  const holes = numberRow("마개 구멍 수", v => commit(state, "holeCount", Math.round(v)), { min: 0, max: 3, step: 1 });
+  const taper = numberRow("마개 경사(비율)", v => commit(state, "taper", v), { min: 0, max: 0.3, step: 0.01 });
+  const liquid = numberRow("액면 높이(0~1)", v => commit(state, "liquid", v), { min: 0, max: 1, step: 0.05 });
+  const valve = numberRow("밸브 각도(°)", v => commit(state, "valveAngle", v), { min: 0, max: 90, step: 5 });
+  const bend = numberRow("굽힘 높이(비율)", v => commit(state, "bendAt", v), { min: 0.15, max: 0.8, step: 0.01 });
+  const tubeWidth = numberRow("유리관 굵기(비율)", v => commit(state, "tubeWidthRatio", v), { min: 0.02, max: 0.16, step: 0.01 });
+  const plateDepth = numberRow("금속판 두께(비율)", v => commit(state, "depthRatio", v), { min: 0.02, max: 0.2, step: 0.01 });
+  const loop = numberRow("교반 고리 폭(비율)", v => commit(state, "loopRatio", v), { min: 0.25, max: 0.85, step: 0.05 });
+  const bodyRatio = numberRow("깔때기 본체 높이(비율)", v => commit(state, "funnelBodyRatio", v), { min: 0.2, max: 1, step: 0.05 });
+  const route = selectRow("관 형태", [["elbow", "한 번 굽힘"], ["bridge", "양쪽 굽힘"]], v => commit(state, "tubeRoute", v));
+  const inlet = numberRow("입구 쪽 다리 길이(비율)", v => commit(state, "inletDepth", v), { min: 0.05, max: 0.8, step: 0.05 });
+
+  const schema = Object.fromEntries(fields.map(({ spec }, index) => [index, spec]));
+  const form = ctx.bindFields ? ctx.bindFields("기구 설정", schema) : makeSection("기구 설정", { fields: schema });
+  const { section } = form;
+  fields.forEach(({ spec, view, onChange, live }, index) => {
+    const input = form.inputs[index];
+    view.row = form.rows[index];
+    if (spec.type === "select") view.sel = input;
+    else if (spec.type === "checkbox") view.cb = input;
+    else view.inp = input;
+    const apply = () => onChange(input);
+    if (live) input.addEventListener("input", apply);
+    input.addEventListener("change", apply);
+  });
 
   // 갈래 → 보여줄 줄. 여기 없는 갈래(도선·나침반·도르래…)는 섹션 자체가 숨는다.
   const BY_KIND = {
@@ -181,7 +153,7 @@ export function buildApparatusSection(ctx) {
     const shown = BY_KIND[obj.kind];
     section.style.display = shown ? "" : "none";
     if (!shown) return;
-    ALL.forEach((w) => { w.row.style.display = "none"; });
+    fields.forEach(({ view }) => { view.row.style.display = "none"; });
     shown.forEach((w) => { w.row.style.display = ""; });
 
     for (const [field, prop, fallback] of [[holes, "holeCount", 2], [taper, "taper", 0.04], [liquid, "liquid", 0], [valve, "valveAngle", 0], [bend, "bendAt", 0.23], [tubeWidth, "tubeWidthRatio", 0.09], [plateDepth, "depthRatio", 0.12], [loop, "loopRatio", 0.68]]) {

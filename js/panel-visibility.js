@@ -77,8 +77,12 @@ function placeImageToggles(layout) {
   const group = root.querySelector('.ai-head .panel-shell-toggles');
   if (left) {
     const collapsed = left.getAttribute('aria-expanded') === 'false';
-    const target = !desktop ? group : collapsed ? root.querySelector('[data-ai-task-mini-head]') : root.querySelector('.ai-rail-heading');
-    if (target && left.parentElement !== target) target.append(left);
+    const mini = root.querySelector('[data-ai-task-mini-head]');
+    const target = !desktop ? group : collapsed ? mini : root.querySelector('.ai-rail-heading');
+    if (target && left.parentElement !== target) {
+      target.append(left);
+      mini?.dispatchEvent(new Event('5e:task-toggle-moved'));
+    }
   }
   if (right) {
     const collapsed = right.getAttribute('aria-expanded') === 'false';
@@ -87,53 +91,6 @@ function placeImageToggles(layout) {
     if (target === status) { if (status && right.parentElement !== status) status.insertBefore(right, status.querySelector('.ai-close')); }
     else if (right.parentElement !== target) target.append(right);
   }
-}
-
-// 접힌 작업 목록 = 44px 줄: 맨 위 ▢(펴기), 작업 칸(번호, 진행 중이면 작은 점), ＋(작업 추가). 실제 작업 탭을 그대로 비춘다.
-function mountTaskMini(root) {
-  const workspace = root.querySelector('.ai-workspace');
-  if (!workspace) return;
-  // 복제된 작업 칸 창은 옛 줄을 지우고 새로 단다(관찰자 포함). 옛 줄에 든 접기 단추는 먼저 머리줄로 꺼낸다.
-  const stale = root.querySelector('[data-ai-task-mini]');
-  stale?.querySelectorAll('[data-panel-toggle]').forEach(button => root.querySelector('.ai-rail-heading')?.append(button));
-  stale?.remove();
-  // 머리줄: 「작업 목록」 + ▢. 「N개 선택 · 전체 선택 · 삭제」 줄은 그 아래 둘째 줄로.
-  const heading = root.querySelector('.ai-rail-heading');
-  if (heading && !heading.querySelector('.ai-rail-title')) {
-    const title = document.createElement('span'); title.className = 'ai-rail-title'; title.textContent = '작업 목록'; title.setAttribute('aria-hidden', 'true');
-    heading.append(title);
-    const row = heading.querySelector('.ai-rail-selection-row');
-    if (row) heading.after(row);
-  }
-  const mini = document.createElement('aside');
-  mini.className = 'ai-task-mini'; mini.dataset.aiTaskMini = '';
-  mini.setAttribute('aria-label', '작업 목록(접힘)');
-  const head = document.createElement('div'); head.className = 'ai-task-mini-head'; head.dataset.aiTaskMiniHead = '';
-  const list = document.createElement('div'); list.className = 'ai-task-mini-list'; list.setAttribute('role', 'list');
-  mini.append(head, list); workspace.append(mini);
-  // 12-08: 작업 개수에 따라 작업 목록을 자동으로 접던 것(12-05 시안 45)은 뺐다 — 왼쪽 칸은 늘 펼침이 기본, 접기는 손으로만.
-  const render = () => {
-    const tabs = [...root.querySelectorAll('[data-ai-tab-list] > .ai-task-tab[data-tab-id]')];
-    const add = root.querySelector('[data-ai-task-add]');
-    const key = JSON.stringify([tabs.map(tab => [tab.dataset.tabId, tab.classList.contains('is-on'), tab.dataset.workState, tab.title]), !!add]);
-    if (list.dataset.renderKey === key) return;
-    list.dataset.renderKey = key;
-    list.replaceChildren(...tabs.map((tab, index) => {
-      const button = document.createElement('button');
-      button.type = 'button'; button.className = 'ai-task-mini-tab'; button.setAttribute('role', 'listitem');
-      button.textContent = String(index + 1);
-      button.dataset.aiMiniTabId = tab.dataset.tabId;
-      button.classList.toggle('is-on', tab.classList.contains('is-on'));
-      button.setAttribute('aria-current', String(tab.classList.contains('is-on')));
-      if (tab.dataset.workState === 'busy') { const dot = document.createElement('i'); dot.className = 'ai-task-mini-dot'; dot.setAttribute('aria-hidden', 'true'); button.append(dot); }
-      button.title = tab.title || `작업 ${index + 1}`;
-      button.setAttribute('aria-label', button.title);
-      button.onclick = () => (tab.querySelector('.ai-task-tab-select') || tab).click();
-      return button;
-    }), ...(add ? [Object.assign(document.createElement('button'), { type: 'button', className: 'ai-task-mini-add', textContent: '＋', title: add.title || '새 작업', onclick: () => add.click() })] : []));
-  };
-  render();
-  new MutationObserver(render).observe(workspace.querySelector('.ai-task-rail') || root, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'data-work-state', 'title'] });
 }
 
 function moveEditorHeader(root, toolbar) {
@@ -321,7 +278,6 @@ function setup(root, kind) {
   if (kind === 'editor') panels[0].addEventListener('click', event => {
     if (narrow.matches && event.target.closest('[data-tool],[data-symbol],#object-search-trigger')) closeDrawer(layout);
   });
-  if (kind === 'image') mountTaskMini(root);
   layouts.add(layout);
   render(layout);
   if (kind === 'image') placeImageToggles(layout);

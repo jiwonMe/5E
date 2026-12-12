@@ -19,149 +19,43 @@ import { previewStorage as localStorage } from '../preview-storage.js?v=1.7.0-fo
  * 만들 입체의 기본값"(localStorage)을 함께 제공한다. 실사용상 전역과 같고 비용은 0.
  */
 
-import { makeSection } from "./widgets.js?v=1.7.0-four-session-integration";
+import { mountScienceFields } from "./widgets.js?v=1.7.0-four-session-integration";
 
 const DEFAULTS_KEY = "phyDraw.defaults";
 const SHADE_LABELS = [["0", "없음(흰 면)"], ["1", "옅게"], ["2", "기본"]];
-
-function row(labelText) {
-  const r = document.createElement("div");
-  r.className = "insp-row";
-  const l = document.createElement("label");
-  l.className = "insp-field-label";
-  l.textContent = labelText;
-  r.appendChild(l);
-  return r;
-}
-
-function unitSpan(text) {
-  const s = document.createElement("span");
-  s.className = "insp-unit";
-  s.textContent = text;
-  return s;
-}
 
 export function initSolid3dSection(state) {
   const content = document.getElementById("inspector-content");
   if (!content) return;
 
-  const body = document.createElement("div");
-  body.className = "insp-body";
-
-  /* ----- 종류 -----
-   * 팔레트에는 직육면체 버튼 하나만 있고(templates.js), 나머지 갈래는 여기서 바꾼다.
-   * 갈래마다 필요한 필드가 달라서, 바꿀 때 그 갈래의 기본값을 채워 준다 —
-   * 안 채우면 책상으로 바꿨는데 다리가 없거나 좌표축에 이름이 안 뜬다. */
-  const KIND_OPTS = [
-    ["box", "직육면체"], ["slab", "판·상판"], ["cylinder", "원기둥·원판"],
-    ["wedge", "빗면"], ["desk", "실험대·책상"], ["plane", "수평면"],
-    ["axes3d", "3차원 좌표축"], ["axesgnd", "평면 위 좌표축"],
-  ];
-  const kindRow = row("종류");
-  const kindSel = document.createElement("select");
-  kindSel.className = "insp-input";
-  KIND_OPTS.forEach(([v, t]) => {
-    const o = document.createElement("option");
-    o.value = v; o.textContent = t;
-    kindSel.appendChild(o);
+  const form = mountScienceFields("solid3d", {
+    kindSel: {
+      type: "select", label: "종류",
+      options: [["box", "직육면체"], ["slab", "판·상판"], ["cylinder", "원기둥·원판"], ["wedge", "빗면"], ["desk", "실험대·책상"], ["plane", "수평면"], ["axes3d", "3차원 좌표축"], ["axesgnd", "평면 위 좌표축"]],
+    },
+    depthInp: { type: "number", label: "깊이", min: 0, step: 0.5, unit: "mm" },
+    angInp: { type: "number", label: "투영각", min: 5, max: 85, step: 1, unit: "°" },
+    applyBtn: {
+      type: "button", label: "이 각도를 모든 입체에 적용", className: "modal-btn", style: { flex: 1 }, row: true,
+      title: "현재 페이지의 모든 입체를 같은 투영각으로 맞추고,\n앞으로 만들 입체의 기본값으로도 저장합니다.",
+    },
+    shadeSel: { type: "select", label: "면 음영", options: SHADE_LABELS },
+    topInp: { type: "number", label: "상판 두께", min: 0.6, step: 0.5, unit: "mm" },
+    legInp: { type: "number", label: "다리 굵기", min: 0.6, step: 0.5, unit: "mm" },
+    nameInps: {
+      type: "group", label: "축 이름",
+      parts: ["x", "y", "z"].map(placeholder => ({
+        type: "text", name: "nameInps" + placeholder, placeholder, style: { minWidth: 0, flex: 1 },
+      })),
+    },
+    nameCb: { type: "checkbox", label: "축 이름 표시" },
+    axisSel: { type: "select", label: "방향", options: [["v", "세로"], ["h", "가로"]] },
   });
-  kindRow.appendChild(kindSel);
-  body.appendChild(kindRow);
-
-  /* ----- 깊이 ----- */
-  const depthRow = row("깊이");
-  const depthInp = document.createElement("input");
-  depthInp.type = "number";
-  depthInp.min = "0";
-  depthInp.step = "0.5";
-  depthInp.className = "insp-input";
-  depthRow.appendChild(depthInp);
-  depthRow.appendChild(unitSpan("mm"));
-  body.appendChild(depthRow);
-
-  /* ----- 투영각 ----- */
-  const angRow = row("투영각");
-  const angInp = document.createElement("input");
-  angInp.type = "number";
-  angInp.min = "5";
-  angInp.max = "85";
-  angInp.step = "1";
-  angInp.className = "insp-input";
-  angRow.appendChild(angInp);
-  angRow.appendChild(unitSpan("°"));
-  body.appendChild(angRow);
-
-  const applyRow = document.createElement("div");
-  applyRow.className = "insp-row";
-  const applyBtn = document.createElement("button");
-  applyBtn.type = "button";
-  applyBtn.className = "modal-btn";   // 인스펙터가 이미 쓰는 버튼 클래스(section-image.js)
-  applyBtn.textContent = "이 각도를 모든 입체에 적용";
-  applyBtn.style.flex = "1";
-  applyBtn.title = "현재 페이지의 모든 입체를 같은 투영각으로 맞추고,\n앞으로 만들 입체의 기본값으로도 저장합니다.";
-  applyRow.appendChild(applyBtn);
-  body.appendChild(applyRow);
-
-  /* ----- 면 음영 ----- */
-  const shadeRow = row("면 음영");
-  const shadeSel = document.createElement("select");
-  shadeSel.className = "insp-input";
-  SHADE_LABELS.forEach(([v, t]) => {
-    const o = document.createElement("option");
-    o.value = v; o.textContent = t;
-    shadeSel.appendChild(o);
-  });
-  shadeRow.appendChild(shadeSel);
-  body.appendChild(shadeRow);
-
-  /* ----- 책상 전용: 상판 두께 · 다리 굵기(책상일 때만 노출) ----- */
-  const topRow = row("상판 두께");
-  const topInp = document.createElement("input");
-  topInp.type = "number"; topInp.min = "0.6"; topInp.step = "0.5"; topInp.className = "insp-input";
-  topRow.appendChild(topInp); topRow.appendChild(unitSpan("mm"));
-  body.appendChild(topRow);
-
-  const legRow = row("다리 굵기");
-  const legInp = document.createElement("input");
-  legInp.type = "number"; legInp.min = "0.6"; legInp.step = "0.5"; legInp.className = "insp-input";
-  legRow.appendChild(legInp); legRow.appendChild(unitSpan("mm"));
-  body.appendChild(legRow);
-
-  /* ----- 좌표축 전용: 축 이름 3칸(좌표축일 때만 노출) ----- */
-  const nameRow = row("축 이름");
-  const nameInps = ["x", "y", "z"].map((ph) => {
-    const i = document.createElement("input");
-    i.type = "text";
-    i.className = "insp-input";
-    i.placeholder = ph;
-    i.style.minWidth = "0";
-    i.style.flex = "1";
-    nameRow.appendChild(i);
-    return i;
-  });
-  body.appendChild(nameRow);
-
-  const nameShow = row("축 이름 표시");
-  const nameCb = document.createElement("input");
-  nameCb.type = "checkbox";
-  nameShow.appendChild(nameCb);
-  body.appendChild(nameShow);
-
-  /* ----- 원기둥 방향(원기둥일 때만 노출) ----- */
-  const axisRow = row("방향");
-  const axisSel = document.createElement("select");
-  axisSel.className = "insp-input";
-  [["v", "세로"], ["h", "가로"]].forEach(([v, t]) => {
-    const o = document.createElement("option");
-    o.value = v; o.textContent = t;
-    axisSel.appendChild(o);
-  });
-  axisRow.appendChild(axisSel);
-  body.appendChild(axisRow);
-
-  const section = makeSection("입체", body);
-  section.style.display = "none";
-  content.appendChild(section);
+  const {
+    kindSel, depthInp, angInp, applyBtn, shadeSel, topInp, legInp,
+    nameCb, axisSel,
+  } = form.inputs;
+  const nameInps = ["x", "y", "z"].map(axis => form.inputs["nameInps" + axis]);
 
   /* ----- 선택된 단일 solid3d 오브젝트(없으면 null) ----- */
   function selected() {
@@ -278,8 +172,7 @@ export function initSolid3dSection(state) {
   /* ----- 표시/값 동기화 ----- */
   function sync() {
     const o = selected();
-    if (!o) { section.style.display = "none"; return; }
-    section.style.display = "";
+    if (!o) return;
     const kind = o.kind || "box";
     if (document.activeElement !== kindSel) {
       kindSel.value = (kind === "axes3d" && o.variant === "ground") ? "axesgnd" : kind;
@@ -289,16 +182,16 @@ export function initSolid3dSection(state) {
     const isAxes = kind === "axes3d";
     const isGroundAxes = isAxes && o.variant === "ground";
     const isPlane = kind === "plane";
-    axisRow.style.display = isCyl ? "" : "none";
-    topRow.style.display = isDesk ? "" : "none";
-    legRow.style.display = isDesk ? "" : "none";
-    nameRow.style.display = isAxes ? "" : "none";
-    nameShow.style.display = isAxes ? "" : "none";
-    shadeRow.style.display = isAxes ? "none" : "";   // 좌표축엔 칠할 면이 없다
+    form.rows.axisSel.style.display = isCyl ? "" : "none";
+    form.rows.topInp.style.display = isDesk ? "" : "none";
+    form.rows.legInp.style.display = isDesk ? "" : "none";
+    form.rows.nameInps.style.display = isAxes ? "" : "none";
+    form.rows.nameCb.style.display = isAxes ? "" : "none";
+    form.rows.shadeSel.style.display = isAxes ? "none" : "";   // 좌표축엔 칠할 면이 없다
     // 수평면은 깊이를 따로 안 쓴다 — bbox 높이가 곧 깊이의 세로 성분이다.
     // 평면 위 좌표축은 세로로 서는 축이 없어 z축 길이도 의미가 없다.
-    depthRow.style.display = (isPlane || isGroundAxes) ? "none" : "";
-    depthRow.querySelector(".insp-field-label").textContent = isAxes ? "z축 길이" : "깊이";
+    form.rows.depthInp.style.display = (isPlane || isGroundAxes) ? "none" : "";
+    form.rows.depthInp.querySelector(".insp-field-label").textContent = isAxes ? "z축 길이" : "깊이";
     // 평면 위 좌표축은 축이 둘뿐이라 세 번째 이름칸을 감춘다.
     nameInps[2].style.display = isGroundAxes ? "none" : "";
     if (isAxes) {

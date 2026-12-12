@@ -3,19 +3,30 @@ import { makeSection } from "./widgets.js?v=1.7.0-four-session-integration";
 import { LAB_APPARATUS, isLabApparatus, labSettings, changeLabApparatus, physicsAction, physicsToolHint } from "../lab-apparatus.js?v=1.7.0-four-session-integration";
 
 export function buildLabApparatusSection({state}){
-  const body=document.createElement("div");body.className="insp-body";
-  const section=makeSection("실험장치 조건",body);section.dataset.liteSection="lab-apparatus";
+  const schema = {};
+  for (const [kind, def] of Object.entries(LAB_APPARATUS)) {
+    for (const f of def.fields) {
+      schema[kind + ":" + f.key] = {
+        ...f, className: "insp-input", liteControl: "lab-" + f.key, labControl: f.key,
+        maxLength: ["text", "textarea"].includes(f.type) ? f.maxLength || 32 : undefined,
+        rows: f.type === "textarea" ? 2 : undefined,
+      };
+    }
+    for (const [key, label] of def.actions || []) {
+      schema[kind + ":action:" + key] = { type: "button", label, row: true, className: "insp-input", labAction: key };
+    }
+  }
+  schema.hint = { type: "hint", label: "", liteControl: "lab-help" };
+  const { section, rows, inputs } = makeSection("실험장치 조건", { fields: schema });
+  section.dataset.liteSection = "lab-apparatus";
+  const hint = inputs.hint;
   const groups=new Map(),fields=[],actions=[];
   const selected=()=>{const s=state.get();return s.selectedIds?.length===1?s.objects.find(o=>o.id===s.selectedIds[0]):null;};
   for(const [kind,def]of Object.entries(LAB_APPARATUS)){
     const kindFields=[];groups.set(kind,kindFields);
     for(const f of def.fields){
-      const row=document.createElement("div");row.className="insp-row";row.dataset.liteControl="lab-"+f.key;
-      const label=document.createElement("label");label.className="insp-field-label";label.textContent=f.label;row.appendChild(label);
-      const input=document.createElement(f.type==="select"?"select":f.type==="textarea"?"textarea":"input");input.className="insp-input";input.setAttribute("aria-label",f.label);input.dataset.labControl=f.key;
-      if(f.type==="select")for(const [value,text]of f.options){const option=document.createElement("option");option.value=value;option.textContent=text;input.appendChild(option);}
-      else {if(f.type!=="textarea")input.type=f.type;if(f.type==="number"){input.min=f.min;input.max=f.max;input.step=f.step;}if(["text","textarea"].includes(f.type))input.maxLength=f.maxLength||32;}
-      if(f.type==="textarea"){input.rows=2;input.style.resize="vertical";}
+      const name = kind + ":" + f.key;
+      const row = rows[name], input = inputs[name];
       const apply=()=>{
         const o=selected();if(!isLabApparatus(o)||o.kind!==kind||o.locked)return;
         if(f.type==="number"&&!input.value.trim())return;
@@ -31,11 +42,12 @@ export function buildLabApparatusSection({state}){
       input.addEventListener("change",apply);
       input.addEventListener("keydown",e=>{if(e.key==="Enter"&&(f.type!=="textarea"||e.ctrlKey||e.metaKey)){e.preventDefault();apply();}});
       input.addEventListener("blur",()=>{apply();sync(selected(),true);});
-      row.appendChild(input);body.appendChild(row);const entry={row,input,f};kindFields.push(entry);fields.push(entry);
+      const entry={row,input,f};kindFields.push(entry);fields.push(entry);
     }
     for(const [key,label]of def.actions||[]){
-      const row=document.createElement("div");row.className="insp-row";
-      const button=document.createElement("button");button.className="insp-input";button.textContent=label;button.dataset.labAction=key;button.type="button";row.appendChild(button);body.appendChild(row);actions.push({row,button,kind});
+      const name = kind + ":action:" + key;
+      const button = inputs[name];
+      actions.push({ row: rows[name], button, kind });
       button.addEventListener("click",()=>{
         const o=selected();if(o?.kind!==kind||o.locked)return;const result=physicsAction(o,key);if(!result)return;
         if(result.error){hint.textContent=result.error;return;}
@@ -47,7 +59,6 @@ export function buildLabApparatusSection({state}){
       });
     }
   }
-  const hint=document.createElement("p");hint.className="insp-hint";hint.dataset.liteControl="lab-help";body.appendChild(hint);
   function sync(o,force=false){
     section.style.display=isLabApparatus(o)?"":"none";if(!isLabApparatus(o))return;
     section.querySelector("summary").textContent=LAB_APPARATUS[o.kind].label+" 조건";

@@ -8,49 +8,27 @@
 import { jsonClone } from "../json-clone.js?v=1.7.0-four-session-integration";
 import { makeSection } from "./widgets.js?v=1.7.0-four-session-integration";
 import { openGraphModal } from "../graph/graph-modal.js?v=1.7.0-four-session-integration";
-
-const BTN_CSS = "font-size: 11px;border:1px solid var(--border);border-radius:6px;padding:4px 8px;background:var(--bg-input);color:var(--text-primary);cursor:pointer;";
-
-
-/* 라벨 가림(할로) 굵기 — 글자 크기 대비 배율. 비우면 기본값(0.13)을 쓴다.
- * 그림마다 배경이 달라(격자 위 / 회색 면 위 / 굵은 곡선 위) 필요한 가림이 다르므로
- * 객체별로 따로 줄 수 있게 열어 둔다(2026-07-26 교사 지시). */
-function makeHaloRow(body, state, typeOf) {
-  const row = document.createElement("div");
-  row.className = "insp-row";
-  const lbl = document.createElement("label");
-  lbl.className = "insp-field-label";
-  lbl.textContent = "라벨 가림";
-  const inp = document.createElement("input");
-  inp.type = "number"; inp.className = "insp-input";
-  inp.min = 0; inp.max = 0.6; inp.step = 0.01;
-  inp.placeholder = "0.13";
-  inp.title = "글자 크기 대비 흰 테두리 굵기. 비우면 기본값 0.13";
-  row.appendChild(lbl); row.appendChild(inp); body.appendChild(row);
-  const fire = () => {
-    const raw = inp.value.trim();
-    const v = raw === "" ? null : Math.min(0.6, Math.max(0, Number(raw)));
-    if (raw !== "" && !Number.isFinite(v)) return;
-    const s = state.get();
-    const ids = s.selectedIds || [];
-    if (ids.length !== 1) return;
-    const snap = jsonClone(s.objects);
-    state.update((s2) => {
-      const o = s2.objects.find((it) => it.id === ids[0]);
-      if (!o || o.type !== typeOf || o.locked) return;
-      if ((o.haloRatio ?? null) === v) return;
-      s2.undoStack.push(snap); s2.redoStack = [];
-      if (v === null) delete o.haloRatio; else o.haloRatio = v;
-    });
-  };
-  inp.addEventListener("input", fire);
-  inp.addEventListener("change", fire);
-  return { row, inp };
-}
+import { haloField, bindHaloInput } from "./science-controls.js?v=1.7.0-four-session-integration";
 
 export function buildFuncgraphSection(ctx) {
   const { state } = ctx;
-  const body = document.createElement("div");
+  const button = {
+    type: "button", row: true, className: "",
+    style: {
+      fontSize: 11, border: "1px solid var(--border)", borderRadius: 6, padding: "4px 8px",
+      background: "var(--bg-input)", color: "var(--text-primary)", cursor: "pointer", width: "100%",
+    },
+  };
+  const { section: secFunc, inputs } = makeSection("함수 그래프", { plain: true, fields: {
+    hint: { type: "note", label: "함수·표시점·수선·화살표 설정은 그래프 편집 창에서 바꿉니다. (좌표평면 더블클릭 또는 아래 버튼)" },
+    editBtn: { ...button, label: "그래프 편집…" },
+    convBtn: {
+      ...button, label: "곡선으로 변환", style: { ...button.style, marginTop: 4 },
+      title: "수식 구동을 끊고 점을 직접 편집할 수 있는 일반 곡선으로 바꿉니다 (표시점·수선·화살표는 사라짐, 되돌리기 불가)",
+    },
+    halo: haloField,
+  } });
+  const { editBtn, convBtn, halo } = inputs;
 
   function currentFuncgraph() {
     const s = state.get();
@@ -59,21 +37,6 @@ export function buildFuncgraphSection(ctx) {
     return o && o.type === "funcgraph" ? o : null;
   }
 
-  // 안내: 상세 설정은 모달에서.
-  const hint = document.createElement("div");
-  hint.style.cssText = "font-size: 11px;color:var(--text-secondary);line-height:1.6;margin-bottom:8px;";
-  hint.textContent = "함수·표시점·수선·화살표 설정은 그래프 편집 창에서 바꿉니다. (좌표평면 더블클릭 또는 아래 버튼)";
-  body.appendChild(hint);
-
-  // 그래프 편집…: 이 계열이 속한 좌표평면의 통합 모달을 편집 모드로 연다.
-  const editRow = document.createElement("div");
-  editRow.className = "insp-row";
-  const editBtn = document.createElement("button");
-  editBtn.type = "button";
-  editBtn.textContent = "그래프 편집…";
-  editBtn.style.cssText = BTN_CSS + "width:100%;";
-  editRow.appendChild(editBtn);
-  body.appendChild(editRow);
   editBtn.addEventListener("click", () => {
     const o = currentFuncgraph();
     if (!o) return;
@@ -82,15 +45,6 @@ export function buildFuncgraphSection(ctx) {
   });
 
   // 곡선으로 변환 (§3-2): funcgraph → 일반 곡선(수식/요소 구동을 끊음, 되돌리기 불가).
-  const convRow = document.createElement("div");
-  convRow.className = "insp-row";
-  const convBtn = document.createElement("button");
-  convBtn.type = "button";
-  convBtn.textContent = "곡선으로 변환";
-  convBtn.title = "수식 구동을 끊고 점을 직접 편집할 수 있는 일반 곡선으로 바꿉니다 (표시점·수선·화살표는 사라짐, 되돌리기 불가)";
-  convBtn.style.cssText = BTN_CSS + "width:100%;margin-top:4px;";
-  convRow.appendChild(convBtn);
-  body.appendChild(convRow);
   convBtn.addEventListener("click", () => {
     const o = currentFuncgraph();
     if (!o || o.locked) return;
@@ -109,14 +63,12 @@ export function buildFuncgraphSection(ctx) {
     });
   });
 
-  const haloRow = makeHaloRow(body, state, "funcgraph");
-
-  const secFunc = makeSection("함수 그래프", body);
+  bindHaloInput(halo, state, "funcgraph");
 
   function sync(obj) {
     editBtn.disabled = false;      // 편집 창 진입은 잠금과 무관
     convBtn.disabled = !!obj.locked;
-    if (document.activeElement !== haloRow.inp) haloRow.inp.value = Number.isFinite(obj.haloRatio) ? obj.haloRatio : "";
+    if (document.activeElement !== halo) halo.value = Number.isFinite(obj.haloRatio) ? obj.haloRatio : "";
   }
 
   return { secFunc, syncFuncgraph: sync };

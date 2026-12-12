@@ -22,88 +22,64 @@ function commitTo(state, type, prop, value) {
   });
 }
 
-/* 공용 위젯 — 숫자칸 / 선택칸 / 체크칸. row를 돌려주어 갈래별로 숨길 수 있게 한다. */
-function numberRow(body, labelText, onFire, { min, max, step }) {
-  const row = document.createElement("div");
-  row.className = "insp-row";
-  const lbl = document.createElement("label");
-  lbl.className = "insp-field-label";
-  lbl.textContent = labelText;
-  const inp = document.createElement("input");
-  inp.type = "number"; inp.className = "insp-input";
-  inp.min = min; inp.max = max; inp.step = step;
-  const fire = () => {
-    const v = Number(inp.value);
-    if (!Number.isFinite(v)) return;
-    onFire(Math.min(max, Math.max(min, v)));
-  };
-  inp.addEventListener("input", fire);
-  inp.addEventListener("change", fire);
-  row.appendChild(lbl); row.appendChild(inp); body.appendChild(row);
-  return { row, inp };
+// 수치 확정과 표시 조건은 각 물리 도구에 남겨 두고, 행과 입력은 한 번에 연결한다.
+function register(fields, spec, onFire) {
+  const view = {};
+  fields.push({ spec, onFire, view });
+  return view;
 }
-function selectRow(body, labelText, options, onPick) {
-  const row = document.createElement("div");
-  row.className = "insp-row";
-  const lbl = document.createElement("label");
-  lbl.className = "insp-field-label";
-  lbl.textContent = labelText;
-  const sel = document.createElement("select");
-  sel.className = "insp-input";
-  options.forEach(([v, t]) => {
-    const op = document.createElement("option");
-    op.value = v; op.textContent = t; sel.appendChild(op);
+const numberRow = (fields, label, onFire, limits) =>
+  register(fields, { type: "number", label, ...limits }, onFire);
+const selectRow = (fields, label, options, onFire) =>
+  register(fields, { type: "select", label, options }, onFire);
+const checkRow = (fields, label, onFire) =>
+  register(fields, { type: "checkbox", label }, onFire);
+const textRow = (fields, label, onFire) =>
+  register(fields, { type: "text", label, maxLength: 12 }, onFire);
+
+function bindFields(title, fields) {
+  const schema = Object.fromEntries(fields.map(({ spec }, index) => [index, spec]));
+  const form = makeSection(title, { fields: schema, plain: true });
+  fields.forEach(({ spec, onFire, view }, index) => {
+    const input = form.inputs[index];
+    view.row = form.rows[index];
+    if (spec.type === "select") view.sel = input;
+    else if (spec.type === "checkbox") view.cb = input;
+    else view.inp = input;
+    if (spec.type === "number") {
+      const fire = () => {
+        const value = Number(input.value);
+        if (Number.isFinite(value)) onFire(Math.min(spec.max, Math.max(spec.min, value)));
+      };
+      input.addEventListener("input", fire);
+      input.addEventListener("change", fire);
+    } else if (spec.type === "text") input.addEventListener("input", () => onFire(input.value));
+    else input.addEventListener("change", () => onFire(spec.type === "checkbox" ? input.checked : input.value));
   });
-  row.appendChild(lbl); row.appendChild(sel); body.appendChild(row);
-  sel.addEventListener("change", () => onPick(sel.value));
-  return { row, sel };
-}
-function checkRow(body, labelText, onToggle) {
-  const row = document.createElement("div");
-  row.className = "insp-row";
-  const lbl = document.createElement("label");
-  lbl.className = "insp-field-label";
-  lbl.textContent = labelText;
-  const cb = document.createElement("input");
-  cb.type = "checkbox";
-  row.appendChild(lbl); row.appendChild(cb); body.appendChild(row);
-  cb.addEventListener("change", () => onToggle(cb.checked));
-  return { row, cb };
-}
-function textRow(body, labelText, onInput) {
-  const row = document.createElement("div");
-  row.className = "insp-row";
-  const lbl = document.createElement("label");
-  lbl.className = "insp-field-label";
-  lbl.textContent = labelText;
-  const inp = document.createElement("input");
-  inp.type = "text"; inp.className = "insp-input"; inp.maxLength = 12;
-  row.appendChild(lbl); row.appendChild(inp); body.appendChild(row);
-  inp.addEventListener("input", () => onInput(inp.value));
-  return { row, inp };
+  return form.section;
 }
 
 /* ---------- 전기력선 ---------- */
 export function buildChargeFieldSection(ctx) {
   const { state } = ctx;
-  const body = document.createElement("div");
+  const fields = [];
   const commit = (p, v) => commitTo(state, "chargefield", p, v);
 
-  const kind = selectRow(body, "갈래",
+  const kind = selectRow(fields, "갈래",
     [["pair", "두 전하"], ["single", "점전하 하나"], ["uniform", "평행판 균일장"]],
     (v) => { commit("kind", v); syncRows(v); });
 
-  const lines = numberRow(body, "전기력선 개수", (v) => commit("lines", Math.round(v)), { min: 2, max: 40, step: 1 });
-  const q1 = numberRow(body, "전하 1 크기", (v) => commit("q1", v), { min: -6, max: 6, step: 1 });
-  const q2 = numberRow(body, "전하 2 크기", (v) => commit("q2", v), { min: -6, max: 6, step: 1 });
-  const arrowDist = numberRow(body, "화살촉 거리(mm)", (v) => commit("arrowDist", v), { min: 1, max: 40, step: 0.5 });
-  const chargeR = numberRow(body, "전하 크기(mm)", (v) => commit("chargeR", v), { min: 0.5, max: 8, step: 0.1 });
-  const chargeLevel = numberRow(body, "전하 색(0~255)", (v) => commit("chargeLevel", Math.round(v)), { min: 0, max: 255, step: 5 });
-  const label1 = textRow(body, "전하 1 라벨", (v) => commit("label1", v));
-  const label2 = textRow(body, "전하 2 라벨", (v) => commit("label2", v));
-  const showArrows = checkRow(body, "화살촉 표시", (v) => commit("showArrows", v));
-  const showCharge = checkRow(body, "전하 표시", (v) => commit("showCharge", v));
-  const flip = checkRow(body, "극 뒤집기", (v) => commit("flip", v));
+  const lines = numberRow(fields, "전기력선 개수", (v) => commit("lines", Math.round(v)), { min: 2, max: 40, step: 1 });
+  const q1 = numberRow(fields, "전하 1 크기", (v) => commit("q1", v), { min: -6, max: 6, step: 1 });
+  const q2 = numberRow(fields, "전하 2 크기", (v) => commit("q2", v), { min: -6, max: 6, step: 1 });
+  const arrowDist = numberRow(fields, "화살촉 거리(mm)", (v) => commit("arrowDist", v), { min: 1, max: 40, step: 0.5 });
+  const chargeR = numberRow(fields, "전하 크기(mm)", (v) => commit("chargeR", v), { min: 0.5, max: 8, step: 0.1 });
+  const chargeLevel = numberRow(fields, "전하 색(0~255)", (v) => commit("chargeLevel", Math.round(v)), { min: 0, max: 255, step: 5 });
+  const label1 = textRow(fields, "전하 1 라벨", (v) => commit("label1", v));
+  const label2 = textRow(fields, "전하 2 라벨", (v) => commit("label2", v));
+  const showArrows = checkRow(fields, "화살촉 표시", (v) => commit("showArrows", v));
+  const showCharge = checkRow(fields, "전하 표시", (v) => commit("showCharge", v));
+  const flip = checkRow(fields, "극 뒤집기", (v) => commit("flip", v));
 
   // 갈래에 따라 의미 없는 칸은 숨긴다(점전하엔 전하 2가 없다).
   function syncRows(k) {
@@ -120,7 +96,7 @@ export function buildChargeFieldSection(ctx) {
     flip.row.hidden = !isUniform;
   }
 
-  const secChargeField = makeSection("전기력선", body);
+  const secChargeField = bindFields("전기력선", fields);
 
   function syncChargeField(o) {
     if (!o || o.type !== "chargefield") return;
@@ -146,18 +122,18 @@ export function buildChargeFieldSection(ctx) {
 /* ---------- 자기력선 ---------- */
 export function buildFieldLinesSection(ctx) {
   const { state } = ctx;
-  const body = document.createElement("div");
+  const fields = [];
   const commit = (p, v) => commitTo(state, "fieldlines", p, v);
 
-  const kind = selectRow(body, "갈래", [["bar", "막대자석"], ["wire", "직선 도선"]],
+  const kind = selectRow(fields, "갈래", [["bar", "막대자석"], ["wire", "직선 도선"]],
     (v) => { commit("kind", v); syncRows(v); });
-  const lines = numberRow(body, "자기력선 개수", (v) => commit("lines", Math.round(v)), { min: 4, max: 40, step: 1 });
-  const thick = numberRow(body, "자석 두께(mm)", (v) => commit("magnetThick", v), { min: 1, max: 20, step: 0.2 });
-  const showLines = checkRow(body, "자기력선 표시", (v) => commit("showLines", v));
-  const showArrowsM = checkRow(body, "화살촉 표시", (v) => commit("showArrows", v));
-  const showMagnet = checkRow(body, "자석 본체 표시", (v) => commit("showMagnet", v));
-  const rings = numberRow(body, "동심원 개수", (v) => commit("rings", Math.round(v)), { min: 1, max: 8, step: 1 });
-  const into = checkRow(body, "전류가 들어가는 방향(⊗)", (v) => commit("into", v));
+  const lines = numberRow(fields, "자기력선 개수", (v) => commit("lines", Math.round(v)), { min: 4, max: 40, step: 1 });
+  const thick = numberRow(fields, "자석 두께(mm)", (v) => commit("magnetThick", v), { min: 1, max: 20, step: 0.2 });
+  const showLines = checkRow(fields, "자기력선 표시", (v) => commit("showLines", v));
+  const showArrowsM = checkRow(fields, "화살촉 표시", (v) => commit("showArrows", v));
+  const showMagnet = checkRow(fields, "자석 본체 표시", (v) => commit("showMagnet", v));
+  const rings = numberRow(fields, "동심원 개수", (v) => commit("rings", Math.round(v)), { min: 1, max: 8, step: 1 });
+  const into = checkRow(fields, "전류가 들어가는 방향(⊗)", (v) => commit("into", v));
 
   function syncRows(k) {
     const wire = k === "wire";
@@ -170,7 +146,7 @@ export function buildFieldLinesSection(ctx) {
     into.row.hidden = !wire;
   }
 
-  const secFieldLines = makeSection("자기력선", body);
+  const secFieldLines = bindFields("자기력선", fields);
 
   function syncFieldLines(o) {
     if (!o || o.type !== "fieldlines") return;
@@ -192,10 +168,10 @@ export function buildFieldLinesSection(ctx) {
 /* ---------- 정상파 ---------- */
 export function buildStandingWaveSection(ctx) {
   const { state } = ctx;
-  const body = document.createElement("div");
+  const fields = [];
   const commit = (p, v) => commitTo(state, "standingwave", p, v);
 
-  const medium = selectRow(body, "매질",
+  const medium = selectRow(fields, "매질",
     [["string", "줄 (양끝 고정)"], ["open", "열린관"], ["closed", "닫힌관"]],
     (v) => {
       commit("medium", v);
@@ -206,10 +182,10 @@ export function buildStandingWaveSection(ctx) {
       syncRows(v);
     });
 
-  const n = numberRow(body, "배진동 차수", (v) => commit("n", Math.round(v)), { min: 1, max: 12, step: 1 });
-  const amp = numberRow(body, "배의 높이(mm)", (v) => commit("amplitude", v), { min: 0.5, max: 30, step: 0.2 });
-  const closedEnd = selectRow(body, "막힌 쪽", [["p1", "시작점"], ["p2", "끝점"]], (v) => commit("closedEnd", v));
-  const showNodes = checkRow(body, "마디 ● 표시", (v) => commit("showNodes", v));
+  const n = numberRow(fields, "배진동 차수", (v) => commit("n", Math.round(v)), { min: 1, max: 12, step: 1 });
+  const amp = numberRow(fields, "배의 높이(mm)", (v) => commit("amplitude", v), { min: 0.5, max: 30, step: 0.2 });
+  const closedEnd = selectRow(fields, "막힌 쪽", [["p1", "시작점"], ["p2", "끝점"]], (v) => commit("closedEnd", v));
+  const showNodes = checkRow(fields, "마디 ● 표시", (v) => commit("showNodes", v));
 
   function syncRows(m) {
     closedEnd.row.hidden = m !== "closed";
@@ -218,7 +194,7 @@ export function buildStandingWaveSection(ctx) {
     n.inp.min = 1;
   }
 
-  const secStandingWave = makeSection("정상파", body);
+  const secStandingWave = bindFields("정상파", fields);
 
   function syncStandingWave(o) {
     if (!o || o.type !== "standingwave") return;

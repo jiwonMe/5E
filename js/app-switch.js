@@ -1,4 +1,4 @@
-import { createAppSwitch } from './generated/workspace.js';
+import { createAppSwitch } from './generated/workspace.js?v=1.7.0-four-session-integration';
 import { syncAppLock } from './app-lock.js?v=1.7.0-four-session-integration';
 import { attachAppMenu, appSwitchKey } from './app-switch-menu.js?v=1.7.0-four-session-integration';
 // 5E 세 프로그램 전환(시안 41, 10-20 승인): 맨 위 줄 로고 「5E_단어」 옆에 나머지 두 프로그램 이름(exam · image · hwp)을 두고,

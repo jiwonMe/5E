@@ -3,18 +3,21 @@ import { endpointSettings, setEndpointSettings } from "../science-geometry.js?v=
 
 // Endpoints remain the only saved geometry. Numeric edits and handle drags
 // therefore agree after moving, rotating, resizing and reopening a project.
-export function addEndpointControls(body, state, type, vertical = false) {
-  const inputs = {};
-  for (const [key, label, min, max, step] of [
-    ["length", "길이(mm)", 0.1, 1000, 0.1],
-    ["angle", vertical ? "각도(수직 기준 °)" : "방향(수평 기준 °)", -180, 180, 1],
-  ]) {
-    const row = document.createElement("div"); row.className = "insp-row";
-    const lbl = document.createElement("label"); lbl.className = "insp-field-label"; lbl.textContent = label;
-    const input = document.createElement("input"); input.type = "number"; input.className = "insp-input";
-    input.min = min; input.max = max; input.step = step;
-    row.title = vertical ? "매단 점은 고정하고 추를 옮깁니다. 0°는 수직 아래, 양수는 오른쪽입니다." : "첫 끝점을 고정하고 둘째 끝점을 옮깁니다. 0°는 오른쪽입니다.";
-    row.appendChild(lbl); row.appendChild(input); body.appendChild(row); inputs[key] = input;
+export function addEndpointControls(mount, state, type, fields) {
+  const vertical = type === "pendulum";
+  const title = vertical
+    ? "매단 점은 고정하고 추를 옮깁니다. 0°는 수직 아래, 양수는 오른쪽입니다."
+    : "첫 끝점을 고정하고 둘째 끝점을 옮깁니다. 0°는 오른쪽입니다.";
+  const form = mount(vertical ? "진자" : "용수철", { plain: true, fields: {
+    length: { type: "number", label: "길이(mm)", min: 0.1, max: 1000, step: 0.1, title },
+    angle: {
+      type: "number", label: vertical ? "각도(수직 기준 °)" : "방향(수평 기준 °)",
+      min: -180, max: 180, step: 1, title,
+    },
+    ...fields,
+  } });
+  const inputs = { length: form.inputs.length, angle: form.inputs.angle };
+  for (const [key, input] of Object.entries(inputs)) {
     input.addEventListener("change", () => {
       if (!input.value.trim()) return;
       const value = Number(input.value); if (!Number.isFinite(value)) return;
@@ -40,5 +43,31 @@ export function addEndpointControls(body, state, type, vertical = false) {
     }
   }
   state.subscribe(sync); sync();
-  return inputs;
+  return form;
+}
+
+// 좌표평면과 함수 그래프가 동일한 가림 굵기와 빈칸 복원 규칙을 쓴다.
+export const haloField = {
+  type: "number", label: "라벨 가림", min: 0, max: 0.6, step: 0.01, placeholder: "0.13",
+  inputTitle: "글자 크기 대비 흰 테두리 굵기. 비우면 기본값 0.13",
+};
+export function bindHaloInput(inp, state, typeOf) {
+  const fire = () => {
+    const raw = inp.value.trim();
+    const v = raw === "" ? null : Math.min(0.6, Math.max(0, Number(raw)));
+    if (raw !== "" && !Number.isFinite(v)) return;
+    const s = state.get();
+    const ids = s.selectedIds || [];
+    if (ids.length !== 1) return;
+    const snap = jsonClone(s.objects);
+    state.update((s2) => {
+      const o = s2.objects.find((it) => it.id === ids[0]);
+      if (!o || o.type !== typeOf || o.locked) return;
+      if ((o.haloRatio ?? null) === v) return;
+      s2.undoStack.push(snap); s2.redoStack = [];
+      if (v === null) delete o.haloRatio; else o.haloRatio = v;
+    });
+  };
+  inp.addEventListener("input", fire);
+  inp.addEventListener("change", fire);
 }

@@ -28,6 +28,14 @@ const options = {
   banner: { js: '// 자동 생성 파일입니다. src/를 수정하고 npm run build:editor를 실행하세요.' },
 };
 const results = await Promise.all([
+  build({
+    ...options,
+    entryPoints: { editors: 'src/editors.ts' },
+    outdir: 'js/generated',
+    minify: true,
+    footer: { js: licenses.join("\n") },
+    plugins: [vanillaExtractPlugin({ identifiers: 'short' })],
+  }),
   build({ ...options, entryPoints: ['src/sheet/domain/exams.ts'], outdir: folder }),
   build({
     ...options,
@@ -70,3 +78,33 @@ for (const result of results) {
     console.log(name, file.contents.byteLength, '바이트');
   }
 }
+
+// 앱을 열자마자 터치 입력과 데스크톱 셸이 찾는 요소를 먼저 제공한다.
+// 브라우저도 같은 TSX를 사용하므로 첫 화면과 실행 중의 컴포넌트가 어긋나지 않는다.
+async function renderIndex() {
+  const { tsImport } = await import('tsx/esm/api');
+  const { createElement } = await import('react');
+  const { renderToString } = await import('react-dom/server');
+  const { ImageEditor } = await tsImport('../src/image/presentation/editor.tsx', import.meta.url);
+  const { ImageWorkbench } = await tsImport('../src/image/presentation/workbench.tsx', import.meta.url);
+  const path = resolve(root, 'index.html');
+  const original = await readFile(path, 'utf8');
+  let next = original;
+  for (const [start, end, component] of [
+    ['<div class="app">', '<!-- ===== FOOTER:', ImageEditor],
+    ['<div id="ai-image-panel"', '<script type="module" src="/js/image-editor.js', ImageWorkbench],
+  ]) {
+    const host = next.indexOf(start);
+    const left = next.indexOf('>', host) + 1;
+    const marker = next.indexOf(end, left);
+    const right = next.lastIndexOf('</div>', marker);
+    if (host < 0 || marker < 0 || left <= host || right < left) throw new Error('편집기 영역 누락 ' + start);
+    next = next.slice(0, left) + renderToString(createElement(component)) + next.slice(right);
+  }
+  if (original === next) return;
+  if (check) {
+    console.error('index.html에 편집기 변경이 빠졌습니다. npm run build:editor를 실행하세요.');
+    process.exitCode = 1;
+  } else await writeFile(path, next);
+}
+await renderIndex();

@@ -2940,52 +2940,6 @@ textarea.unified-text-input {
 .defaults-pbg-row #defaults-pbg-name { flex: 2 1 0; }
 .defaults-pbg-row #defaults-pbg-w, .defaults-pbg-row #defaults-pbg-h { flex: 1 1 0; }
 
-/* ===== PAGE TAB BAR (다중 아트보드 페이지 탭) ===== */
-/* ===== PAGE TAB BAR (엑셀 시트 탭 방식) ===== */
-.page-tab-bar {
-  flex: 0 0 auto;
-  display: flex; align-items: flex-end; gap: 2px;
-  padding: 0 8px; min-height: 32px;
-  border-top: 1px solid var(--border);
-  background: var(--bg-panel);
-}
-.page-tabs {
-  display: flex; align-items: flex-end; gap: 2px;
-  flex: 0 1 auto; min-width: 0;
-  overflow-x: auto; overflow-y: hidden;
-  scrollbar-width: thin;
-}
-.page-tab {
-  display: flex; align-items: center; justify-content:center; position:relative;
-  flex: 0 0 90px; width: 90px; min-width: 0; box-sizing: border-box; padding: 6px 12px; margin-top: 4px;
-  border: 1px solid transparent; border-bottom: none;
-  border-radius: 6px 6px 0 0;
-  background: transparent; color: var(--text-secondary);
-  font-size: 12px; line-height: 1.4;
-  cursor: pointer; white-space: nowrap; user-select: none;
-}
-.page-tab:hover { background: var(--btn-tool-hover); color: var(--text-primary); }
-.page-tab.is-active {
-  background: var(--control-selected-bg); color: var(--control-selected-text); border-color: var(--accent);
-}
-.page-tab-name { text-align:center; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.page-tab-close { position:absolute; right:3px; display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; margin-left:5px; padding:0; border:0; border-radius:4px; color:inherit; background:transparent; font:600 14px/1 system-ui; cursor:pointer; opacity:0; }
-.page-tab:is(:hover,.is-active) .page-tab-close { opacity:.78; }
-.page-tab-close:hover:not(:disabled) { opacity:1; background:color-mix(in srgb,currentColor 18%,transparent); }
-.page-tab-close:focus-visible { opacity:1; outline:2px solid currentColor; outline-offset:1px; }
-.page-tab-close:disabled { visibility:hidden; }
-.page-add-btn {
-  flex: none; width: 26px; height: 26px; margin-bottom: 3px;
-  display: inline-flex; align-items: center; justify-content: center;
-  border: 1px solid var(--border); border-radius: 6px;
-  background: var(--btn-tool-bg); color: var(--text-secondary);
-  font-size: 15px; line-height: 1; cursor: pointer;
-}
-.page-add-btn:hover { background: var(--btn-tool-hover); color: var(--text-primary); }
-
-/* page context menu: text-ctx-menu 스타일을 재사용하되 토큰·구분선·삭제색만 보강 */
-.page-ctx-menu { min-width: 150px; max-width: calc(100vw - 16px); border-color: var(--border); overflow-y: auto; }
-.page-ctx-sep { height: 1px; margin: 4px 6px; background: var(--border); }
 .text-ctx-item:disabled { opacity: 0.4; cursor: default; }
 .text-ctx-item:disabled:hover { background: transparent; color: inherit; }
 .text-ctx-item.is-danger:hover:not(:disabled) { background: var(--ds-danger); color: #fff; }

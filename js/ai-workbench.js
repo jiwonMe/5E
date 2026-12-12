@@ -1,3 +1,4 @@
+import { workbenchView } from './generated/editors.js?v=1.7.0-four-session-integration';
 import { buildSourceLabelCorrectionDraft } from './ai-source-label-plan.js?v=1.7.0-four-session-integration';
 import { LABEL_REVIEW_POLICY } from './ai-image-review.js?v=1.7.0-four-session-integration';
 import { composeReferenceImages } from './ai-reference-composite.js?v=1.7.0-four-session-integration';
@@ -137,27 +138,17 @@ export function setupAiWorkbench(panel = document.getElementById("ai-image-panel
   panel.dataset.aiWorkbenchReady = "true";
   const lifecycle = new AbortController();
 
+  const view = workbenchView(panel);
   const results = panel.querySelector(".ai-results");
-  const workspace = panel.querySelector('.ai-workspace');
-  if (workspace) workspace.append(results, panel.querySelector('.ai-task-rail'), panel.querySelector('.ai-conversation'));
   const previews = panel.querySelector("[data-ai-previews]");
   const references = panel.querySelector("[data-ai-attachment-list]");
-  const versionButton = panel.querySelector("[data-ai-version-button]");
-  const versionList = panel.querySelector("[data-ai-version-list]");
-  const sourceSelect = panel.querySelector("[data-ai-source-select]");
   const resultState = panel.querySelector("[data-ai-result-state]");
-  const reviewSummary = panel.querySelector("[data-ai-review-summary]");
-  const reviewContent = panel.querySelector('[data-ai-review-content]');
-  const reviewOpen = panel.querySelector('[data-ai-review-open]');
-  const reviewCount = panel.querySelector('[data-ai-review-count]');
-  reviewContent?.append(panel.querySelector('.ai-review-overview'));
   const connection = panel.querySelector('.ai-advanced-settings');
   if (connection) { connection.open = true; panel.querySelector('[data-ai-connection-content]')?.append(connection); }
   panel.querySelector('[data-ai-connection-dialog]')?.setAttribute('hidden', '');
   for (const kind of ['review']) {
     const button = panel.querySelector(`[data-ai-${kind}-open]`);
     const dialog = panel.querySelector(`[data-ai-${kind}-dialog]`);
-    if (dialog) panel.append(dialog); // Native modal siblings avoid nested aria-modal dialogs.
     button?.addEventListener('click', () => { if (dialog && !dialog.open) dialog.showModal(); });
     dialog?.querySelector('[data-ai-info-close]')?.addEventListener('click', () => dialog.close());
     dialog?.addEventListener('keydown', event => {
@@ -238,20 +229,24 @@ export function setupAiWorkbench(panel = document.getElementById("ai-image-panel
   function prepareCompare() {
     const result = isCreation() && activeSourceKey.startsWith('__result__:') ? generatedCards().find(card => resultKey(card) === activeSourceKey) : null;
     const src = result?.querySelector('.ai-preview-stage > img')?.src;
-    if (!src) { compareCard?.remove(); compareCard = null; return false; }
-    if (!compareCard || !compareCard.isConnected) {
+    if (!src) {
+      if (compareCard) view.comparison.show(null);
+      compareCard?.remove(); compareCard = null;
+      return false;
+    }
+    if (!compareCard || compareCard.parentElement !== references) {
       compareCard = document.createElement('article');
       compareCard.className = 'ai-image-card ai-compare-result-card';
-      const head = document.createElement('header'); head.className = 'ai-image-card-head';
-      const title = document.createElement('strong'); head.append(title);
-      const stage = document.createElement('div'); stage.className = 'ai-preview-stage';
-      const image = document.createElement('img'); image.onload = () => { fitCardStage(compareCard); applyPaneZoom('source'); }; stage.append(image);
-      compareCard.append(head, stage); references.append(compareCard);
+      references.append(compareCard);
     }
-    const name = cardTitle(result, '결과');
-    if (compareCard.querySelector('strong').textContent !== name) compareCard.querySelector('strong').textContent = name;
-    const image = compareCard.querySelector('img');
-    if (image.getAttribute('src') !== src) { image.alt = name; image.src = src; }
+    const title = cardTitle(result, '결과');
+    const previous = view.comparison.read();
+    if (previous?.host !== compareCard || previous.src !== src || previous.title !== title) {
+      view.comparison.show({
+        host: compareCard, title, src,
+        loaded() { fitCardStage(compareCard); applyPaneZoom('source'); },
+      });
+    }
     return true;
   }
   const activeCandidate = () => generatedCards().find((card) => candidateKey(card) === activeCandidateKey) || null;
@@ -515,7 +510,6 @@ export function setupAiWorkbench(panel = document.getElementById("ai-image-panel
   }
 
   function renderUserStatus(record) {
-    if (!reviewSummary) return;
     const state = normalizeReviewState(record?.state);
     const creating = isCreationWorkflow(panel.dataset.aiWorkflow); // 생성은 원본이 없다 — 「앞 결과는 그대로」
     const labels = {
@@ -530,65 +524,33 @@ export function setupAiWorkbench(panel = document.getElementById("ai-image-panel
       failed: creating ? generationFailedText() : "변환에 실패했습니다. 입력과 코멘트는 보존되었습니다.",
       cancelled: creating ? GENERATION_STOPPED : "중단됨",
     };
-    reviewSummary.dataset.state = state;
-    reviewSummary.textContent = labels[state] || labels.idle;
-    let issuesView = panel.querySelector('[data-ai-label-quality-issues]');
-    if (!issuesView) {
-      issuesView = document.createElement('section');
-      issuesView.dataset.aiLabelQualityIssues = '';
-      issuesView.className = 'ai-label-quality-issues';
-      issuesView.setAttribute('aria-label', '라벨 생성 결과 확인 사항');
-      reviewContent?.append(issuesView);
-    }
     const issues = record?.report?.issues || [];
     const labelReview = record?.report?.labelReview;
-    if (reviewCount) { reviewCount.hidden = !issues.length; reviewCount.textContent = String(issues.length); }
-    if (reviewOpen) {
-      reviewOpen.dataset.state = state;
-      reviewOpen.setAttribute('aria-label', issues.length ? `결과 확인 사항 ${issues.length}개` : `결과 확인 사항 · ${labels[state] || labels.idle}`);
-      reviewOpen.title = issues.length ? `결과 확인 사항 ${issues.length}개` : labels[state] || labels.idle;
-    }
-    issuesView.replaceChildren();
-    issuesView.hidden = !issues.length && !labelReview;
-    if (!issuesView.hidden) {
-      if (labelReview) {
-        const summary = document.createElement('p'); summary.dataset.aiLabelReviewSummary = '';
-        const verdicts = { pass: '통과', fail: '미통과', uncertain: '확인 필요' };
-        summary.textContent = `라벨 내용·연결·가독성: ${verdicts[labelReview.verdict] || '확인 필요'} · 전체 결과: ${verdicts[record.report.verdict] || '확인 필요'}`;
-        issuesView.append(summary);
-      }
-      if (!issues.length) return;
-      const heading = document.createElement('strong'); heading.textContent = `결과 확인 사항 ${issues.length}개`;
-      const list = document.createElement('ul');
-      const issueDescriptions = {
-        'source-plan-uncertainty': '원본에서 읽은 라벨의 내용이나 연결 대상을 확실하게 확인하지 못했습니다.',
-        'raw-ink-occlusion': '라벨이 그림의 선과 겹칩니다. 라벨 위치를 확인해 주세요.',
-        'unconfirmed-source-fallback': '연결 대상을 확정하지 못해 라벨을 원본 위치에 임시 배치했습니다.',
-        'final-glyph-overlap': '최종 배치에서 라벨끼리 겹칩니다.',
-        'clipped-final-glyph': '라벨의 일부가 그림 가장자리 밖으로 나갑니다.',
-        'clipped-label': '라벨의 일부가 그림 가장자리 밖으로 나갑니다.',
-        'unmeasured-final-glyph': '최종 라벨의 글자 영역을 측정하지 못했습니다.',
-        'raw-ink-not-checked': '라벨과 그림의 선이 겹치는지 확인하지 못했습니다.',
-        'label-overlap': '라벨끼리 겹칩니다.',
-      };
-      for (const issue of issues) {
-        const row = document.createElement('li');
-        const body = document.createElement(normalizeReviewBBox(issue.bbox) ? 'button' : 'span');
-        body.textContent = issueDescriptions[issue.code]
-          || issueDescriptions[issue.message] || issue.message || '결과를 확인해 주세요.';
-        if (body.tagName === 'BUTTON') { body.type = 'button'; body.title = '그림에서 위치 확인'; body.onclick = () => highlightIssue(activeCandidate(), issue.bbox); }
-        row.appendChild(body); list.appendChild(row);
-      }
-      issuesView.append(heading, list);
-      const correction = buildSourceLabelCorrectionDraft({ report: record?.report });
-      if (correction) {
-        const button = document.createElement('button'); button.type = 'button'; button.dataset.aiLabelCorrectionDraft = '';
-        button.textContent = `${correction.label} 교정 요청 준비`;
-        button.onclick = () => panel.dispatchEvent(new CustomEvent('5e:ai-label-correction-draft'));
-        issuesView.append(button);
-      }
-
-    }
+    const verdicts = { pass: '통과', fail: '미통과', uncertain: '확인 필요' };
+    const correction = issues.length && buildSourceLabelCorrectionDraft({report: record.report});
+    const issueDescriptions = {
+      'source-plan-uncertainty': '원본에서 읽은 라벨의 내용이나 연결 대상을 확실하게 확인하지 못했습니다.',
+      'raw-ink-occlusion': '라벨이 그림의 선과 겹칩니다. 라벨 위치를 확인해 주세요.',
+      'unconfirmed-source-fallback': '연결 대상을 확정하지 못해 라벨을 원본 위치에 임시 배치했습니다.',
+      'final-glyph-overlap': '최종 배치에서 라벨끼리 겹칩니다.',
+      'clipped-final-glyph': '라벨의 일부가 그림 가장자리 밖으로 나갑니다.',
+      'clipped-label': '라벨의 일부가 그림 가장자리 밖으로 나갑니다.',
+      'unmeasured-final-glyph': '최종 라벨의 글자 영역을 측정하지 못했습니다.',
+      'raw-ink-not-checked': '라벨과 그림의 선이 겹치는지 확인하지 못했습니다.',
+      'label-overlap': '라벨끼리 겹칩니다.',
+    };
+    view.review.show({
+      state, label: labels[state] || labels.idle,
+      summary: labelReview && `라벨 내용·연결·가독성: ${verdicts[labelReview.verdict] || '확인 필요'} · 전체 결과: ${verdicts[record.report.verdict] || '확인 필요'}`,
+      issues: issues.map(issue => ({
+        message: issueDescriptions[issue.code] || issueDescriptions[issue.message] || issue.message || '결과를 확인해 주세요.',
+        highlight: normalizeReviewBBox(issue.bbox) ? () => highlightIssue(activeCandidate(), issue.bbox) : undefined,
+      })),
+      correction: correction ? {
+        label: correction.label,
+        request: () => panel.dispatchEvent(new CustomEvent('5e:ai-label-correction-draft')),
+      } : undefined,
+    });
   }
 
   function stateForCard(card) {
@@ -643,14 +605,6 @@ export function setupAiWorkbench(panel = document.getElementById("ai-image-panel
   }
 
   function renderVersionList(cards = generatedCards()) {
-    if (!versionButton || !versionList) return;
-    versionList.replaceChildren();
-    versionButton.disabled = cards.length === 0;
-    versionButton.textContent = cards.length
-      ? cardTitle(activeCandidate(), `생성 결과 ${cards.length}`)
-      : "생성 결과 없음";
-    versionButton.title = versionButton.textContent;
-    let rich = false;
     // 11-26 시안(판 목록 8): 손으로 고친 판은 그 AI 결과 바로 아래에 묶어 들여 보인다.
     const details = new Map(cards.map(card => [candidateKey(card), versionDescriber?.(candidateKey(card), card) || null]));
     const keys = new Set(cards.map(candidateKey));
@@ -661,42 +615,22 @@ export function setupAiWorkbench(panel = document.getElementById("ai-image-panel
       ordered.push(card);
       for (const child of cards) if (isChild(child) && details.get(candidateKey(child)).parentId === candidateKey(card)) ordered.push(child);
     }
-    cards = ordered;
-    cards.forEach((card, index) => {
-      const option = document.createElement("button");
-      const selected = candidateKey(card) === activeCandidateKey;
-      option.type = "button";
-      option.role = "option";
-      option.dataset.aiCandidateOption = candidateKey(card);
-      option.setAttribute("aria-selected", String(selected));
-      option.tabIndex = selected ? 0 : -1;
-      const title = cardTitle(card, `생성 결과 ${cards.length - index}`);
-      // V5(시안 대화창v5 안 A · 태그 10): 그림 생성 탭은 작은 그림 · 이름 · 한 일 · 시각 · ✓(설명은 ai-panel이 준다).
-      const detail = details.get(candidateKey(card));
-      if (detail) {
-        option.className = "ai-version-row" + (isChild(card) ? " is-child" : "");
-        const thumb = document.createElement("img"); thumb.alt = ""; thumb.draggable = false;
-        thumb.src = detail.thumb || card.querySelector(".ai-preview-stage > img")?.src || "";
-        const text = document.createElement("span");
-        const name = document.createElement("b"); name.textContent = title;
-        text.append(name);
-        if (detail.sub) { const sub = document.createElement("small"); sub.textContent = detail.sub; text.append(sub); }
-        option.append(thumb, text);
-        if (selected) { const mark = document.createElement("i"); mark.setAttribute("aria-hidden", "true"); mark.textContent = "✓"; option.append(mark); }
-        if (versionAction) {
-          const more = document.createElement("span"); more.className = "ai-version-more"; more.dataset.aiVersionMore = candidateKey(card);
-          more.setAttribute("role", "button"); more.setAttribute("aria-label", `${title} 메뉴`); more.textContent = "⋯"; option.append(more);
-        }
-        option.setAttribute("aria-label", [title, detail.sub].filter(Boolean).join(" · "));
-        rich = true;
-      } else option.textContent = title;
-      versionList.appendChild(option);
+    view.versions.show({
+      title: cards.length ? cardTitle(activeCandidate(), `생성 결과 ${cards.length}`) : '생성 결과 없음',
+      rows: ordered.map((card, index) => {
+        const id = candidateKey(card), detail = details.get(id);
+        return {
+          id, selected: id === activeCandidateKey, child: isChild(card),
+          title: cardTitle(card, `생성 결과 ${ordered.length - index}`),
+          detail: detail && {
+            sub: detail.sub, thumb: detail.thumb || card.querySelector('.ai-preview-stage > img')?.src,
+          },
+        };
+      }),
+      pick: selectCandidate,
+      refresh: versionDescriber ? () => renderVersionList() : undefined,
+      edit: versionAction,
     });
-    if (rich) {
-      const foot = document.createElement("div"); foot.className = "ai-version-foot"; foot.setAttribute("aria-hidden", "true");
-      foot.textContent = "↑↓ 고르기 · Enter 보기 · 대화의 결과 카드와 같은 목록";
-      versionList.appendChild(foot);
-    }
   }
 
   function syncCandidates({ preferNewest = false } = {}) {
@@ -722,10 +656,14 @@ export function setupAiWorkbench(panel = document.getElementById("ai-image-panel
   }
 
   function prepareCombined(cards) {
-    if (combinedCard && !combinedCard.isConnected) { combinedCard = null; combinedEditor = null; combinedSignature = ''; }
+    if (combinedCard && combinedCard.parentElement !== references) {
+      view.combined.show(null);
+      combinedCard = null; combinedEditor = null; combinedSignature = '';
+    }
     const inputs = cards.filter(card => card.dataset.aiReferenceRole !== 'STYLE_REFERENCE');
     if (inputs.length < 2) {
       combinedSignature = '';
+      if (combinedCard) view.combined.show(null);
       combinedCard?.remove(); combinedCard = null; combinedEditor = null;
       return;
     }
@@ -736,12 +674,9 @@ export function setupAiWorkbench(panel = document.getElementById("ai-image-panel
     if (!combinedCard) {
       combinedCard = document.createElement('article');
       combinedCard.className = 'ai-image-card ai-combined-card';
-      const head = document.createElement('header'); head.className = 'ai-image-card-head';
-      const title = document.createElement('strong'); title.textContent = '연결된 전체 원본'; title.title = '위치별 코멘트는 위 목록에서 개별 원본을 선택해 작성하세요.'; head.append(title);
-      const stage = document.createElement('div'); stage.className = 'ai-preview-stage';
-      const image = document.createElement('img'); image.alt = '연결된 전체 원본'; stage.append(image);
-      combinedCard.append(head, stage);
       references.append(combinedCard);
+      view.combined.show({ host: combinedCard, title: '연결된 전체 원본', combined: true });
+      const stage = combinedCard.querySelector('.ai-preview-stage');
       // 12-07 시안(남은시안 8번): 원본 칸 위에서 바로 옮기고 크기를 바꾸는 층.
       combinedEditor = attachCompositionInPane({ card: combinedCard, panel, signal: lifecycle.signal, isBusy: () => panel.dataset.aiBusy === 'true', isMac: IS_MAC });
       let pan = null;
@@ -761,16 +696,21 @@ export function setupAiWorkbench(panel = document.getElementById("ai-image-panel
     const target = combinedCard;
     target.setAttribute('aria-busy', 'true');
     composeReferenceImages({ sources, orientation: composition.orientation, layout: composition.layout, maxLongEdge: 1536 }).then(result => {
-      if (signature !== combinedSignature || target !== combinedCard) return;
-      const image = target.querySelector('img');
-      image.onload = () => { fitCardStage(target); applyPaneZoom('source'); combinedEditor?.update({ result, sources, orientation: composition.orientation }); };
-      image.src = result.dataUrl;
+      if (lifecycle.signal.aborted || signature !== combinedSignature || target !== combinedCard) return;
+      view.combined.show({
+        host: target, title: '연결된 전체 원본', combined: true, src: result.dataUrl,
+        loaded() {
+          fitCardStage(target);
+          applyPaneZoom('source');
+          combinedEditor?.update({ result, sources, orientation: composition.orientation });
+        },
+      });
       target.setAttribute('aria-busy', 'false');
       watchCardFit(target);
     }).catch(() => {
-      if (signature !== combinedSignature) return;
+      if (lifecycle.signal.aborted || signature !== combinedSignature || target !== combinedCard) return;
       target.setAttribute('aria-busy', 'false');
-      target.querySelector('strong').textContent = '연결 미리보기를 불러오지 못했습니다. 개별 원본을 선택해 주세요.';
+      view.combined.show({ ...view.combined.read(), error: true });
     });
   }
 
@@ -793,63 +733,39 @@ export function setupAiWorkbench(panel = document.getElementById("ai-image-panel
     const comparing = prepareCompare();
     combinedCard?.classList.toggle('is-ai-active-source', activeSourceKey === '__combined__');
     compareCard?.classList.toggle('is-ai-active-source', comparing);
-    if (sourceSelect) {
-      const picker = sourceSelect.closest("[data-ai-source-picker]");
-      if (picker) picker.hidden = !cards.length && !results.length;
-      sourceSelect.replaceChildren();
-      if (combinedCard) {
-        const option = document.createElement('option');
-        option.value = '__combined__'; option.textContent = '연결된 전체 원본'; sourceSelect.append(option);
-      }
-      if (!cards.length && !results.length) {
-        const option = document.createElement("option");
-        option.value = "";
-        option.textContent = isCreation() ? "레퍼런스 없음" : "원본 없음";
-        sourceSelect.appendChild(option);
-        sourceSelect.disabled = true;
-      } else {
-        cards.forEach((card, index) => {
-          const option = document.createElement("option");
-          option.value = sourceKey(card);
-          option.textContent = isCreation() ? `레퍼런스 · ${cardTitle(card, `참고 이미지 ${index + 1}`)}` : `${card.dataset.aiReferenceRole === 'STYLE_REFERENCE' ? '표현 참고' : '원본'} · ${cardTitle(card, `참고 이미지 ${index + 1}`)}`;
-          sourceSelect.appendChild(option);
-        });
-        results.forEach((card, index) => {
-          const option = document.createElement("option");
-          option.value = resultKey(card); option.textContent = `결과 · ${cardTitle(card, `${index + 1}판`)}`;
-          sourceSelect.appendChild(option);
-        });
-        sourceSelect.disabled = false;
-        if (activeSourceKey !== '__combined__' && !activeSourceKey.startsWith('__result__:') && cards.length) {
-          const replace = document.createElement('option');
-          replace.value = '__replace__'; replace.textContent = '원본 교체…'; sourceSelect.append(replace);
-        }
-        sourceSelect.value = activeSourceKey;
-        sourceSelect.title = sourceSelect.selectedOptions[0]?.textContent || "원본 선택";
-      }
+    const options = [];
+    if (combinedCard) options.push({ value: '__combined__', label: '연결된 전체 원본' });
+    const visible = Boolean(cards.length || results.length);
+    if (!visible) options.push({ value: '', label: isCreation() ? '레퍼런스 없음' : '원본 없음' });
+    cards.forEach((card, index) => {
+      const kind = isCreation() ? '레퍼런스' : card.dataset.aiReferenceRole === 'STYLE_REFERENCE' ? '표현 참고' : '원본';
+      options.push({ value: sourceKey(card), label: `${kind} · ${cardTitle(card, `참고 이미지 ${index + 1}`)}` });
+    });
+    results.forEach((card, index) => {
+      options.push({ value: resultKey(card), label: `결과 · ${cardTitle(card, `${index + 1}판`)}` });
+    });
+    if (activeSourceKey !== '__combined__' && !activeSourceKey.startsWith('__result__:') && cards.length) {
+      options.push({ value: '__replace__', label: '원본 교체…' });
     }
+    view.sources.show({
+      visible, options, selected: activeSourceKey,
+      references: cards.filter(card => card.dataset.aiReferenceRole !== 'STYLE_REFERENCE').map(card => ({
+        card, id: sourceKey(card),
+        move(direction) {
+          panel.dispatchEvent(new CustomEvent('5e:ai-reference-order-change', {
+            bubbles: true, detail: { referenceId: sourceKey(card), direction },
+          }));
+        },
+      })),
+      pick(value) {
+        if (value === '__replace__') return panel.querySelector('[data-ai-replace-source]')?.click();
+        activeSourceKey = value;
+        userPickedSource = true;
+        syncSources();
+      },
+    });
     for (const card of cards) {
       card.classList.toggle("is-ai-active-source", sourceKey(card) === activeSourceKey);
-      if (card.dataset.aiReferenceRole !== "STYLE_REFERENCE" && !card.querySelector("[data-ai-reference-order-controls]")) {
-        const controls = document.createElement("div");
-        controls.dataset.aiReferenceOrderControls = "";
-        controls.className = "ai-reference-order-controls";
-        for (const [direction, label] of [["earlier", "앞으로"], ["later", "뒤로"]]) {
-          const button = document.createElement("button");
-          button.type = "button";
-          button.setAttribute("data-ai-reference-move", direction);
-          button.textContent = label;
-          button.addEventListener("click", () => panel.dispatchEvent(new CustomEvent("5e:ai-reference-order-change", {
-            bubbles: true,
-            detail: { referenceId: sourceKey(card), direction },
-          })));
-          controls.appendChild(button);
-        }
-        card.appendChild(controls);
-      }
-      const orderControls = card.querySelector('[data-ai-reference-order-controls]');
-      const hideOrderControls = cards.filter(item => item.dataset.aiReferenceRole !== 'STYLE_REFERENCE').length < 2;
-      if (orderControls && orderControls.hidden !== hideOrderControls) orderControls.hidden = hideOrderControls;
       watchCardFit(card);
     }
     if (compositePreview) compositePreview.hidden = true;
@@ -899,80 +815,6 @@ export function setupAiWorkbench(panel = document.getElementById("ai-image-panel
     }));
   }
 
-  function closeVersionList({ returnFocus = false } = {}) {
-    if (!versionButton || !versionList) return;
-    versionList.hidden = true;
-    versionButton.setAttribute("aria-expanded", "false");
-    if (returnFocus) versionButton.focus();
-  }
-
-  function moveVersionFocus(target) {
-    const options = Array.from(versionList?.querySelectorAll("[data-ai-candidate-option]") || []);
-    if (!options.length) return;
-    const activeIndex = Math.max(0, options.indexOf(document.activeElement));
-    const nextIndex = target === "first" ? 0 : target === "last" ? options.length - 1 : (activeIndex + target + options.length) % options.length;
-    options.forEach((option, index) => { option.tabIndex = index === nextIndex ? 0 : -1; });
-    options[nextIndex].focus();
-  }
-
-  versionButton?.addEventListener("click", () => {
-    const opening = versionList.hidden;
-    if (opening && versionDescriber) renderVersionList(); // 결과 이름·한 일이 바뀌었을 수 있다(라벨 살리기 등)
-    versionList.hidden = !opening;
-    versionButton.setAttribute("aria-expanded", String(opening));
-    if (opening) moveVersionFocus("first");
-  });
-  versionButton?.addEventListener("keydown", (event) => {
-    if (!['ArrowDown', 'ArrowUp'].includes(event.key) || !versionList.hidden) return;
-    versionList.hidden = false;
-    versionButton.setAttribute("aria-expanded", "true");
-    moveVersionFocus(event.key === 'ArrowUp' ? 'last' : 'first');
-    event.preventDefault();
-  });
-  versionList?.addEventListener("click", (event) => {
-    // 11-26 시안(판 목록 8): ⋯ — 이름 바꾸기 · 복제해서 새 판으로 · 지우기
-    const pick = event.target.closest("[data-ai-version-menu-action]");
-    if (pick) {
-      event.stopPropagation();
-      const id = pick.closest("[data-ai-version-menu]").dataset.aiVersionMenu, action = pick.dataset.aiVersionMenuAction;
-      closeVersionList({ returnFocus: true }); versionAction?.(id, action); return;
-    }
-    const more = event.target.closest("[data-ai-version-more]");
-    if (more) {
-      event.stopPropagation();
-      versionList.querySelector("[data-ai-version-menu]")?.remove();
-      const menu = document.createElement("div"); menu.className = "ai-version-menu"; menu.dataset.aiVersionMenu = more.dataset.aiVersionMore; menu.setAttribute("role", "menu");
-      for (const [action, text] of [["rename", "이름 바꾸기"], ["duplicate", "복제해서 새 판으로"], ["delete", "지우기"]]) {
-        const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "menuitem"); b.dataset.aiVersionMenuAction = action; b.textContent = text; menu.append(b);
-      }
-      more.closest("[data-ai-candidate-option]").after(menu);
-      menu.querySelector("button")?.focus();
-      return;
-    }
-    const option = event.target.closest("[data-ai-candidate-option]");
-    if (!option) return;
-    selectCandidate(option.dataset.aiCandidateOption);
-    closeVersionList({ returnFocus: true });
-  });
-  versionList?.addEventListener("keydown", (event) => {
-    switch (event.key) {
-      case "ArrowDown": moveVersionFocus(1); break;
-      case "ArrowUp": moveVersionFocus(-1); break;
-      case "Home": moveVersionFocus("first"); break;
-      case "End": moveVersionFocus("last"); break;
-      case "Enter": document.activeElement?.click(); break;
-      case "Escape":
-        closeVersionList({ returnFocus: true });
-        event.stopPropagation();
-        break;
-      default: return;
-    }
-    event.preventDefault();
-  });
-  document.addEventListener('pointerdown', (event) => {
-    if (versionList?.hidden || versionButton?.contains(event.target) || versionList?.contains(event.target)) return;
-    closeVersionList();
-  }, { signal: lifecycle.signal });
   orientationButtons.forEach((button) => button.addEventListener("click", () => {
     if (panel.dataset.aiBusy === "true") return;
     const orientation = button.dataset.aiCompositionOrientation;
@@ -991,16 +833,6 @@ export function setupAiWorkbench(panel = document.getElementById("ai-image-panel
       const selected = button.dataset.aiCompositionOrientation === composition.orientation;
       button.classList.toggle('is-on', selected); button.setAttribute('aria-pressed', String(selected));
     });
-    syncSources();
-  });
-  sourceSelect?.addEventListener("change", () => {
-    if (sourceSelect.value === '__replace__') {
-      sourceSelect.value = activeSourceKey;
-      panel.querySelector('[data-ai-replace-source]')?.click();
-      return;
-    }
-    activeSourceKey = sourceSelect.value;
-    userPickedSource = true;
     syncSources();
   });
   panel.addEventListener("click", (event) => {
@@ -1080,12 +912,13 @@ export function setupAiWorkbench(panel = document.getElementById("ai-image-panel
       headResizeObserver?.disconnect();
       stageResizeObserver?.disconnect();
       cardObserver.disconnect();
+      view.dispose?.();
       delete panel.dataset.aiWorkbenchReady;
       delete panel.aiWorkbench;
     },
     /** V5: 그림 생성 탭 결과 목록의 둘째 줄(한 일 · 시각)과 작은 그림을 주는 함수. null이면 예전 글자 목록. */
     setVersionDescriber(fn) { versionDescriber = typeof fn === "function" ? fn : null; renderVersionList(); },
-    setVersionAction(fn) { versionAction = typeof fn === "function" ? fn : null; },
+    setVersionAction(fn) { versionAction = typeof fn === "function" ? fn : null; renderVersionList(); },
     refreshVersions() { renderVersionList(); },
     /** 생성 결과 하나를 보는 결과로 고른다(대화의 결과 카드·되돌리기). */
     select(candidateId) { if (generatedCards().some(card => candidateKey(card) === candidateId)) { selectCandidate(candidateId); syncSources(); } },

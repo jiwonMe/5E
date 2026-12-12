@@ -821,7 +821,7 @@ async function installActualExportCapture(f) {
   const timing=await productModule('ai-generation-timing');
   const c=f.c;
   Object.assign(c,{taskItemCopy:snapshots.taskItemCopy,attachments:[],conversationMessages:[],
-    log:{querySelectorAll:()=>[]},selectedCandidateId:f.current.id,referenceComposition:null,
+    chat:{snapshot:()=>[{kind:'user',text:'그림 설명'}]},selectedCandidateId:f.current.id,referenceComposition:null,
     panel:{},commentController:null,input:{value:''},conversationId:null,selectedMode:'kice',
     selectedQualityMode:'normal',selectedOutputEngine:'raster',selectedAssetGenerationMode:'single',
     readMarkPolicy:()=>({}),conversionKind:'image',readPreserveSourceLabels:()=>false,
@@ -852,6 +852,7 @@ test('ordinary actual capture and persistence snapshot reads preserve export own
     snapshot:()=>({key:'workspace',tabs:[...f.c.taskTabs.values()],activeTaskTabId:f.c.activeTaskTabId}),
     store:{put:async value=>{put.push(value);}},warn:error=>assert.fail(error.message)});
   try {await persistence.checkpoint();assert.equal(put.length,1);
+    assert.deepEqual(put[0].tabs[0].uiMessages,[{kind:'user',text:'그림 설명'}]);
     assert.notEqual(put[0].tabs[0],f.tab,'Real readSnapshot returns a clone without installing it');
     assert.equal(f.c.taskTabs.get(f.tab.id),f.tab);
     f.gate.resolve('data:image/png;base64,AQID');const [record]=await pending;

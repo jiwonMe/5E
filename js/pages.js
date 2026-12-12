@@ -1,4 +1,3 @@
-import { escapeHtml } from "./html-escape.js?v=1.7.0-four-session-integration";
 /* ===== PAGES (다중 아트보드 — 하단 탭 + 스왑 방식 전환) =====
  *
  * 설계 핵심(FEATURE_PROPOSALS "다중 아트보드"): 기존 수십 모듈이 참조하는
@@ -51,7 +50,7 @@ export function commitActivePage(state) {
   state.update((s) => writeBackActive(s));
 }
 
-/* ----- initPages: 최초 1개 페이지로 감싸고 탭 바를 마운트 ----- */
+/* ----- initPages: 최초 1개 페이지로 감싼다 ----- */
 export function initPages(state) {
   state.update((s) => {
     if (!Array.isArray(s.pages) || s.pages.length === 0) {
@@ -70,22 +69,6 @@ export function initPages(state) {
       s.activePageId = s.pages[0].id;
     }
   });
-
-  buildBar(state);
-
-  // 페이지 목록/이름/메타/활성이 바뀌었을 때만 탭을 다시 그린다(캔버스 편집 때마다
-  // DOM을 재생성하지 않도록 시그니처 비교).
-  let lastSig = "";
-  state.subscribe((s) => {
-    const sig = pagesSignature(s);
-    if (sig !== lastSig) { lastSig = sig; renderTabs(state); }
-  });
-  renderTabs(state);
-}
-
-function pagesSignature(s) {
-  return JSON.stringify((s.pages || []).map((p) => [p.id, p.name, p.meta?.examLink?.tabId || null, p.meta?.examLink?.assetId || null, p.meta?.examRevisionId || null]))
-    + "|" + s.activePageId;
 }
 
 /* ----- 전환 ----- */
@@ -232,171 +215,33 @@ function movePage(state, id, dir) {
   });
 }
 
-/* ===== 탭 바 DOM (엑셀 시트 탭 방식) ===== */
-let _bar = null;      // 컨테이너(#page-tab-bar)
-let _tabsEl = null;   // 탭 목록(가로 스크롤)
-
-function buildBar(state) {
-  _bar = document.getElementById("page-tab-bar");
-  if (!_bar) return;
-  _bar.innerHTML = `
-    <div class="page-tabs" id="page-tabs" role="tablist"></div>
-    <button type="button" class="page-add-btn" id="page-add" title="새 페이지 추가" aria-label="새 페이지 추가">＋</button>`;
-
-  _tabsEl = _bar.querySelector("#page-tabs");
-  _bar.querySelector("#page-add").addEventListener("click", () => addPage(state));
-
-  // 탭 클릭=전환, 더블클릭=이름 변경, 우클릭=컨텍스트 메뉴(엑셀식).
-  _tabsEl.addEventListener("click", (e) => {
-    const tab = e.target.closest(".page-tab");
-    if (!tab) return;
-    switchPage(state, tab.dataset.id);
-  });
-  _tabsEl.addEventListener("dblclick", (e) => {
-    const tab = e.target.closest(".page-tab");
-    if (tab) {
-      const rect = tab.getBoundingClientRect();
-      openContextMenu(state, tab.dataset.id, tab, rect.left);
-    }
-  });
-  _tabsEl.addEventListener("keydown", (e) => {
-    const tab = e.target.closest('.page-tab');
-    if (!tab) return;
-    if (e.key === 'Enter' || e.key === ' ' || e.key === 'F2') {
-      e.preventDefault();
-      const rect = tab.getBoundingClientRect();
-      openContextMenu(state, tab.dataset.id, tab, rect.left);
-    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-      e.preventDefault();
-      const pages = state.get().pages;
-      const index = pages.findIndex(p => p.id === tab.dataset.id);
-      const next = pages[(index + (e.key === 'ArrowLeft' ? -1 : 1) + pages.length) % pages.length];
-      switchPage(state, next.id);
-      [..._tabsEl.children].find(el => el.dataset.id === next.id)?.focus();
-    }
-  });
-  _tabsEl.addEventListener("contextmenu", (e) => {
-    const tab = e.target.closest(".page-tab");
-    if (!tab) return;
-    e.preventDefault();
-    switchPage(state, tab.dataset.id);       // 우클릭한 탭을 활성화한 뒤 메뉴를 연다.
-    openContextMenu(state, tab.dataset.id, tab, e.clientX);
-  });
-}
-
-function renderTabs(state) {
-  if (!_tabsEl) return;
-  const s = state.get();
-  const active = s.activePageId;
-  const tabs = (s.pages || []).map((p) => {
-    const isActive = p.id === active;
-    const isLinked = !!(p.meta?.examLink && p.meta?.examRevisionId);
-    const tab = document.createElement("div");
-    tab.className = `page-tab${isActive ? " is-active" : ""}${isLinked ? " is-exam-linked" : ""}`;
-    tab.dataset.id = p.id;
-    tab.setAttribute("role", "tab");
-    tab.setAttribute("aria-selected", String(isActive));
-    tab.title = `${p.name} · 더블클릭 또는 Enter로 이름 변경·삭제`;
-    if (isLinked) tab.title = `${p.name} · 문서 그림 연결됨 · 연결 해제 전까지 유지`;
-    const name = document.createElement("span");
-    name.className = "page-tab-name";
-    name.textContent = p.name;
-    tab.tabIndex = isActive ? 0 : -1;
-    tab.append(name);
-    return tab;
-  });
-  _tabsEl.replaceChildren(...tabs);
-  // F104: 탭이 많아 줄을 넘치면 지금 페이지 탭이 보이는 자리로 스크롤한다(지금 페이지가 바뀐 때만 — 사용자가 밀어 둔 자리를 흔들지 않게).
-  if (_lastScrolledActive !== active) {
-    _lastScrolledActive = active;
-    const current = tabs.find(t => t.classList.contains('is-active'));
-    if (current) requestAnimationFrame(() => current.isConnected && current.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }));
-  }
-}
-let _lastScrolledActive = null;
-
-/* ===== 우클릭 컨텍스트 메뉴 (복제·순서·삭제) ===== */
-let _menuEl = null;
-let _menuTabId = null;
-function closeContextMenu() {
-  if (_menuEl) { _menuEl.remove(); _menuEl = null; }
-  document.removeEventListener("mousedown", _onDocDown, true);
-  document.removeEventListener("keydown", _onDocKey, true);
-  window.removeEventListener("blur", closeContextMenu);
-  if (_menuTabId) [...(_tabsEl?.children || [])].find(tab => tab.dataset.id === _menuTabId)?.focus();
-  _menuTabId = null;
-}
-function _onDocDown(e) { if (_menuEl && !_menuEl.contains(e.target)) closeContextMenu(); }
-function _onDocKey(e) { if (e.key === "Escape") closeContextMenu(); }
-
-function openContextMenu(state, id, tab, x) {
-  closeContextMenu();
-  // Switching to an inactive page rebuilds the tabs before this handler runs.
-  // Measure the live replacement; the former tab reports an empty rectangle.
-  tab = [...(_tabsEl?.children || [])].find(candidate => candidate.dataset.id === id);
-  if (!tab) return;
-  const s = state.get();
-  const idx = (s.pages || []).findIndex((p) => p.id === id);
-  const count = (s.pages || []).length;
-  const items = [
-    ...(s.pages[idx]?.meta?.examLink && s.pages[idx]?.meta?.examRevisionId ? [
-      { label: '연결된 문서 그림 편집', act: () => {switchPage(state,id);window.dispatchEvent(new Event('5e:exam-edit-linked-page'));} },
-      { label: '문서 그림 연결 해제', act: () => {
-        const link=structuredClone(s.pages[idx].meta.examLink);
-        state.update(value=>{const page=findPage(value,id);if(!page)return;for(const key of ['examLink','examRevisionId','examRender','examDraftRender','examAnnotationBaseline','examEditScope'])delete page.meta[key];});
-        window.dispatchEvent(new CustomEvent('5e:exam-unlink-page',{detail:{link}}));
-      } },
-      {sep:true},
-    ] : []),
-    { label: "이름 변경", act: () => renamePage(state, id) },
-    { label: "복제", act: () => duplicatePage(state) },
-    { sep: true },
-    { label: "왼쪽으로 이동", disabled: idx <= 0, act: () => movePage(state, id, -1) },
-    { label: "오른쪽으로 이동", disabled: idx >= count - 1, act: () => movePage(state, id, +1) },
-    { sep: true },
-    { label: "삭제", disabled: count <= 1, danger: true, act: () => deletePage(state, id) },
-  ];
-
-  const menu = document.createElement("div");
-  menu.className = "text-ctx-menu page-ctx-menu";
-  menu.innerHTML = items.map((it, i) =>
-    it.sep ? `<div class="page-ctx-sep"></div>`
-      : `<button type="button" class="text-ctx-item${it.danger ? " is-danger" : ""}" data-i="${i}"${it.disabled ? " disabled" : ""}>${escapeHtml(it.label)}</button>`
-  ).join("");
-  document.body.appendChild(menu);
-
-  // 하단 탭 위로 열고, 작은 화면이나 큰 UI 배율에서도 화면 안에 가둔다.
-  const tabRect = tab.getBoundingClientRect();
-  const scale = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-zoom")) || 1;
-  menu.style.maxHeight = `${Math.max(96, tabRect.top - 16) / scale}px`;
-  const r = menu.getBoundingClientRect();
-  const px = Math.min(Math.max(8, x), Math.max(8, window.innerWidth - r.width - 8));
-  const py = Math.max(8, tabRect.top - r.height - 8);
-  menu.style.left = `${px / scale}px`;
-  menu.style.top = `${py / scale}px`;
-
-  menu.addEventListener("click", (e) => {
-    const btn = e.target.closest(".text-ctx-item");
-    if (!btn || btn.disabled) return;
-    const it = items[Number(btn.dataset.i)];
-    closeContextMenu();
-    it.act();
-  });
-  menu.setAttribute('role', 'menu');
-  menu.setAttribute('aria-label', '페이지 관리');
-  menu.querySelectorAll('button').forEach(button => button.setAttribute('role', 'menuitem'));
-  menu.addEventListener('keydown', event => {
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    event.preventDefault();
-    const buttons = [...menu.querySelectorAll('button:not(:disabled)')];
-    const index = buttons.indexOf(document.activeElement);
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + (event.key === 'ArrowUp' ? -1 : 1) + buttons.length) % buttons.length;
-    buttons[next]?.focus();
-  });
-  _menuTabId = id;
-  _menuEl = menu;
-  menu.querySelector('button:not(:disabled)')?.focus();
-  document.addEventListener("mousedown", _onDocDown, true);
-  document.addEventListener("keydown", _onDocKey, true);
-  window.addEventListener("blur", closeContextMenu);
+// 탭 표시와 초점 관리는 React가 맡고 문서 안의 페이지 조작은 기존 이력 경계를 사용한다.
+export function pageCommands(state) {
+  return {
+    select: id => switchPage(state, id),
+    add: () => addPage(state),
+    items(id) {
+      const s = state.get();
+      const idx = (s.pages || []).findIndex((p) => p.id === id);
+      const count = (s.pages || []).length;
+      return [
+        ...(s.pages[idx]?.meta?.examLink && s.pages[idx]?.meta?.examRevisionId ? [
+          { label: '연결된 문서 그림 편집', act: () => {switchPage(state,id);window.dispatchEvent(new Event('5e:exam-edit-linked-page'));} },
+          { label: '문서 그림 연결 해제', act: () => {
+            const link=structuredClone(s.pages[idx].meta.examLink);
+            state.update(value=>{const page=findPage(value,id);if(!page)return;for(const key of ['examLink','examRevisionId','examRender','examDraftRender','examAnnotationBaseline','examEditScope'])delete page.meta[key];});
+            window.dispatchEvent(new CustomEvent('5e:exam-unlink-page',{detail:{link}}));
+          } },
+          {sep:true},
+        ] : []),
+        { label: "이름 변경", act: () => renamePage(state, id) },
+        { label: "복제", act: () => duplicatePage(state) },
+        { sep: true },
+        { label: "왼쪽으로 이동", disabled: idx <= 0, act: () => movePage(state, id, -1) },
+        { label: "오른쪽으로 이동", disabled: idx >= count - 1, act: () => movePage(state, id, +1) },
+        { sep: true },
+        { label: "삭제", disabled: count <= 1, danger: true, act: () => deletePage(state, id) },
+      ];
+    },
+  };
 }

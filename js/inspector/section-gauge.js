@@ -11,56 +11,18 @@
  */
 
 import { jsonClone } from "../json-clone.js?v=1.7.0-four-session-integration";
-import { makeSection } from "./widgets.js?v=1.7.0-four-session-integration";
+import { mountScienceFields } from "./widgets.js?v=1.7.0-four-session-integration";
 
 export function initGaugeSection(state) {
   const content = document.getElementById("inspector-content");
   if (!content) return;
 
-  const body = document.createElement("div");
-  body.className = "insp-body";
-
-  // 눈금 간격
-  const tickRow = document.createElement("div");
-  tickRow.className = "insp-row";
-  const tickLbl = document.createElement("label");
-  tickLbl.className = "insp-field-label";
-  tickLbl.textContent = "눈금 간격";
-  const tickInp = document.createElement("input");
-  tickInp.type = "number";
-  tickInp.min = "1";
-  tickInp.step = "1";
-  tickInp.className = "insp-input";
-  const tickUnit = document.createElement("span");
-  tickUnit.className = "insp-unit";
-  tickRow.appendChild(tickLbl);
-  tickRow.appendChild(tickInp);
-  tickRow.appendChild(tickUnit);
-  body.appendChild(tickRow);
-
-  // 투명도
-  const opRow = document.createElement("div");
-  opRow.className = "insp-row";
-  const opLbl = document.createElement("label");
-  opLbl.className = "insp-field-label";
-  opLbl.textContent = "투명도";
-  const opRange = document.createElement("input");
-  opRange.type = "range";
-  opRange.min = "0"; opRange.max = "1"; opRange.step = "0.01";
-  opRange.className = "insp-range";
-  opRange.style.flex = "1";
-  const opOut = document.createElement("span");
-  opOut.className = "insp-unit";
-  opOut.style.minWidth = "38px";
-  opOut.style.textAlign = "right";
-  opRow.appendChild(opLbl);
-  opRow.appendChild(opRange);
-  opRow.appendChild(opOut);
-  body.appendChild(opRow);
-
-  const section = makeSection("자·각도기", body);
-  section.style.display = "none";
-  content.appendChild(section);
+  const form = mountScienceFields("gauge", {
+    tickInp: { type: "number", label: "눈금 간격", step: 1, min: 1, unit: "" },
+    opRange: { type: "range", label: "투명도", className: "insp-range", step: 0.01, min: 0, max: 1, stretch: true },
+  });
+  const { tickInp, opRange } = form.inputs;
+  const { labels: { tickInp: tickLbl }, units: { tickInp: tickUnit, opRange: opOut } } = form;
 
   /* ----- 선택된 단일 gauge 오브젝트 반환(없으면 null) ----- */
   function selectedGauge() {
@@ -120,8 +82,7 @@ export function initGaugeSection(state) {
   /* ----- 표시/값 동기화 ----- */
   function sync() {
     const o = selectedGauge();
-    if (!o) { section.style.display = "none"; return; }
-    section.style.display = "";
+    if (!o) return;
     if (o.kind === "protractor") {
       tickLbl.textContent = "눈금 간격(각도기)";
       tickUnit.textContent = "°";

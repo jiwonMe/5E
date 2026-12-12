@@ -11,76 +11,29 @@
  */
 
 import { jsonClone } from "../json-clone.js?v=1.7.0-four-session-integration";
-import { makeSection } from "./widgets.js?v=1.7.0-four-session-integration";
+import { mountScienceFields } from "./widgets.js?v=1.7.0-four-session-integration";
 import { BOND_MOLECULES, DEFAULT_MOLECULE } from "../render/bondgroup.js?v=1.7.0-four-session-integration";
-
-function row(labelText) {
-  const r = document.createElement("div");
-  r.className = "insp-row";
-  const l = document.createElement("label");
-  l.className = "insp-field-label";
-  l.textContent = labelText;
-  r.appendChild(l);
-  return r;
-}
-
-function numRow(body, labelText, step, min, unit, title) {
-  const r = row(labelText);
-  const inp = document.createElement("input");
-  inp.type = "number";
-  inp.step = String(step);
-  inp.min = String(min);
-  inp.className = "insp-input";
-  r.appendChild(inp);
-  if (unit) {
-    const u = document.createElement("span");
-    u.className = "insp-unit";
-    u.textContent = unit;
-    r.appendChild(u);
-  }
-  if (title) r.title = title;
-  body.appendChild(r);
-  return inp;
-}
 
 export function initBondGroupSection(state) {
   const content = document.getElementById("inspector-content");
   if (!content) return;
 
-  const body = document.createElement("div");
-  body.className = "insp-body";
-
-  // ----- 분자 -----
-  const molRow = row("분자");
-  const molSel = document.createElement("select");
-  molSel.className = "insp-input";
-  Object.keys(BOND_MOLECULES).forEach((k) => {
-    const o = document.createElement("option");
-    o.value = k;
-    o.textContent = `${k}  ${BOND_MOLECULES[k].ko}`;
-    molSel.appendChild(o);
+  const form = mountScienceFields("bondgroup", {
+    molSel: {
+      type: "select", label: "분자", options: Object.keys(BOND_MOLECULES).map(key => [key, key + "  " + BOND_MOLECULES[key].ko]),
+      title: "원자 배치와 단일·이중·삼중 결합이 분자마다 정해져 있습니다.",
+    },
+    lenInp: {
+      type: "number", label: "결합 길이", step: 0.5, min: 0.5,
+      title: "원자 사이 거리입니다. 상자 크기에 비례하므로 mm 가 아닙니다.",
+    },
+    sizeInp: {
+      type: "number", label: "기호 크기", step: 0.1, min: 0.5,
+      title: "원소 기호와 그 뒤에 깔리는 흰 원의 크기입니다. 결합선은 이 크기만큼 떨어져 시작합니다.",
+    },
+    koCb: { type: "checkbox", label: "한글 이름", title: "화학식 아래에 한글 분자 이름을 씁니다." },
   });
-  molRow.appendChild(molSel);
-  molRow.title = "원자 배치와 단일·이중·삼중 결합이 분자마다 정해져 있습니다.";
-  body.appendChild(molRow);
-
-  // ----- 수치 -----
-  const lenInp = numRow(body, "결합 길이", 0.5, 0.5, null,
-    "원자 사이 거리입니다. 상자 크기에 비례하므로 mm 가 아닙니다.");
-  const sizeInp = numRow(body, "기호 크기", 0.1, 0.5, null,
-    "원소 기호와 그 뒤에 깔리는 흰 원의 크기입니다. 결합선은 이 크기만큼 떨어져 시작합니다.");
-
-  // ----- 한글 이름 -----
-  const koRow = row("한글 이름");
-  const koCb = document.createElement("input");
-  koCb.type = "checkbox";
-  koRow.appendChild(koCb);
-  koRow.title = "화학식 아래에 한글 분자 이름을 씁니다.";
-  body.appendChild(koRow);
-
-  const section = makeSection("구조식", body);
-  section.style.display = "none";
-  content.appendChild(section);
+  const { molSel, lenInp, sizeInp, koCb } = form.inputs;
 
   function selected() {
     const s = state.get();
@@ -125,8 +78,7 @@ export function initBondGroupSection(state) {
 
   function sync() {
     const o = selected();
-    if (!o) { section.style.display = "none"; return; }
-    section.style.display = "";
+    if (!o) return;
     // 편집 중인 칸은 건드리지 않는다(입력 중 커서가 튀는 것 방지).
     if (document.activeElement !== molSel) {
       molSel.value = Object.prototype.hasOwnProperty.call(BOND_MOLECULES, o.molecule)

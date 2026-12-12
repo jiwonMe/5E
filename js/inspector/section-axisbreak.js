@@ -9,7 +9,7 @@
  */
 
 import { jsonClone } from "../json-clone.js?v=1.7.0-four-session-integration";
-import { makeSection } from "./widgets.js?v=1.7.0-four-session-integration";
+import { mountScienceFields } from "./widgets.js?v=1.7.0-four-session-integration";
 
 const DIRECTIONS = [["horizontal", "가로로 자르기"], ["vertical", "세로로 자르기"]];
 
@@ -17,65 +17,29 @@ const DEF_AMP = 0.5;
 const DEF_GAP = 1.6;
 const DEF_PERIOD = 3.0;
 
-function row(labelText) {
-  const r = document.createElement("div");
-  r.className = "insp-row";
-  const l = document.createElement("label");
-  l.className = "insp-field-label";
-  l.textContent = labelText;
-  r.appendChild(l);
-  return r;
-}
-
-function numRow(body, labelText, step, min, unit, title) {
-  const r = row(labelText);
-  const inp = document.createElement("input");
-  inp.type = "number";
-  inp.step = String(step);
-  inp.min = String(min);
-  inp.className = "insp-input";
-  r.appendChild(inp);
-  if (unit) {
-    const u = document.createElement("span");
-    u.className = "insp-unit";
-    u.textContent = unit;
-    r.appendChild(u);
-  }
-  if (title) r.title = title;
-  body.appendChild(r);
-  return inp;
-}
-
 export function initAxisBreakSection(state) {
   const content = document.getElementById("inspector-content");
   if (!content) return;
 
-  const body = document.createElement("div");
-  body.className = "insp-body";
-
-  // ----- 방향 -----
-  const dirRow = row("방향");
-  const dirSel = document.createElement("select");
-  dirSel.className = "insp-input";
-  DIRECTIONS.forEach(([v, t]) => {
-    const o = document.createElement("option");
-    o.value = v; o.textContent = t;
-    dirSel.appendChild(o);
+  const form = mountScienceFields("axisbreak", {
+    dirSel: {
+      type: "select", label: "방향", options: DIRECTIONS,
+      title: "가로로 자르기: 세로축의 중간을 생략할 때(물결이 가로로 지나갑니다).\n세로로 자르기: 가로축의 중간을 생략할 때.",
+    },
+    ampInp: {
+      type: "number", label: "물결 크기", step: 0.05, min: 0.05, unit: "mm",
+      title: "물결이 위아래로 흔들리는 폭(진폭)입니다.",
+    },
+    gapInp: {
+      type: "number", label: "두 줄 간격", step: 0.1, min: 0.1, unit: "mm",
+      title: "물결 두 줄 사이의 거리입니다. 이 사이가 흰색으로 덮여 아래 그래프를 가립니다.",
+    },
+    perInp: {
+      type: "number", label: "물결 주기", step: 0.1, min: 0.2, unit: "mm",
+      title: "물결 한 마디의 길이입니다. 작을수록 잔물결이 됩니다.",
+    },
   });
-  dirRow.appendChild(dirSel);
-  dirRow.title =
-    "가로로 자르기: 세로축의 중간을 생략할 때(물결이 가로로 지나갑니다).\n" +
-    "세로로 자르기: 가로축의 중간을 생략할 때.";
-  body.appendChild(dirRow);
-
-  // ----- 수치 (전부 mm 절대값 — 상자를 키워도 물결 모양은 그대로) -----
-  const ampInp = numRow(body, "물결 크기", 0.05, 0.05, "mm", "물결이 위아래로 흔들리는 폭(진폭)입니다.");
-  const gapInp = numRow(body, "두 줄 간격", 0.1, 0.1, "mm", "물결 두 줄 사이의 거리입니다. 이 사이가 흰색으로 덮여 아래 그래프를 가립니다.");
-  const perInp = numRow(body, "물결 주기", 0.1, 0.2, "mm", "물결 한 마디의 길이입니다. 작을수록 잔물결이 됩니다.");
-
-  const section = makeSection("축 생략", body);
-  section.style.display = "none";
-  content.appendChild(section);
+  const { dirSel, ampInp, gapInp, perInp } = form.inputs;
 
   function selected() {
     const s = state.get();
@@ -120,8 +84,7 @@ export function initAxisBreakSection(state) {
 
   function sync() {
     const o = selected();
-    if (!o) { section.style.display = "none"; return; }
-    section.style.display = "";
+    if (!o) return;
     // 편집 중인 칸은 건드리지 않는다(입력 중 커서가 튀는 것 방지).
     if (document.activeElement !== dirSel) dirSel.value = o.dir === "vertical" ? "vertical" : "horizontal";
     if (document.activeElement !== ampInp) ampInp.value = Number.isFinite(o.amp) ? o.amp : DEF_AMP;

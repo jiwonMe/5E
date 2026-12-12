@@ -1,7 +1,5 @@
-/* ===== INSPECTOR SECTION — 크기·위치 (geometry + per-type rows) =====
- * Extracted verbatim from initInspector() in js/inspector.js (v0.44.0
- * split). Builds the section DOM and wires its events; mounting into the
- * inspector panel happens in js/inspector.js (the orchestrator). */
+/* 크기·위치의 좌표 변환, 선택별 허용 값과 실행 취소 처리.
+ * 입력의 배치와 표시는 React GeometryPanel이 담당한다. */
 
 import { jsonClone } from "../json-clone.js?v=1.7.0-four-session-integration";
 import { openAngleArcLabelEditor } from "../tools.js?v=1.7.0-four-session-integration";
@@ -15,26 +13,17 @@ export function buildGeometrySection(ctx) {
   const { state, makeLabelSizeRow, makeLabelTypeRow, commitSelectedObject } = ctx;
   const POSITIVE_SIZE_PROPS = new Set(["w", "h", "radius", "height", "size", "length", "thickness"]);
 
-  /* ---- Section 3: 크기·위치 (shapes only, single selection only) ---- */
-  const sec3Body = document.createElement("div");
-  sec3Body.className = "insp-body";
-  sec3Body.style.padding = "4px 6px";
+  if (ctx.geometry) Object.assign(ctx.rows, ctx.geometry.rows);
 
-  // negate=true → inspector shows/accepts math convention (Y up) while the stored
-  // value stays in SVG convention (Y down). Display = -internal, internal = -input.
-  function makePosRow(label, prop, step, negate = false) {
-    const row = document.createElement("div");
-    row.className = "insp-row";
-    const lbl = document.createElement("label");
-    lbl.className = "insp-field-label";
-    lbl.textContent = label;
-    const inp = document.createElement("input");
-    inp.type = "number";
-    inp.step = step;
-    inp.className = "insp-input";
-    const unit = document.createElement("span");
-    unit.className = "insp-unit";
-    unit.textContent = ["rotation", "startAngle", "sweepAngle", "angle", "needleAngle"].includes(prop) ? "°" : "mm";
+  // 수학 좌표계의 Y축은 화면과 반대여서 읽고 쓸 때 부호를 뒤집는다.
+  function makePosRow(label, prop, step, negate = false, view = null) {
+    // 패널 없이 좌표 검증만 쓰는 독립 편집기는 화면에 붙이지 않은 입력 하나로 확정한다.
+    const inp = view?.input ?? document.createElement("input");
+    if (!view) {
+      inp.type = "number";
+      inp.step = step;
+      inp.title = label;
+    }
 
     function commit() {
       const val = parseFloat(inp.value);
@@ -89,45 +78,29 @@ export function buildGeometrySection(ctx) {
 
     inp.addEventListener("keydown", (e) => { if (e.key === "Enter") inp.blur(); });
     inp.addEventListener("blur", commit);
-    row.appendChild(lbl);
-    row.appendChild(inp);
-    row.appendChild(unit);
-    return { el: row, inp };
+    return { el: view?.row, inp };
   }
 
-  const xF   = makePosRow("X",     "x",        "0.1");
-  const yF   = makePosRow("Y",     "y",        "0.1", true); // math Y (up = positive)
-  const wF   = makePosRow("W",     "w",        "0.1");
-  const hF   = makePosRow("H",     "h",        "0.1");
-  const rotF = makePosRow("회전", "rotation", "1");
+  const xF = makePosRow("X", "x", "0.1", false, ctx.rows?.x);
+  const yF = makePosRow("Y", "y", "0.1", true, ctx.rows?.y); // math Y (up = positive)
+  const wF = makePosRow("W", "w", "0.1", false, ctx.rows?.w);
+  const hF = makePosRow("H", "h", "0.1", false, ctx.rows?.h);
+  const rotF = makePosRow("회전", "rotation", "1", false, ctx.rows?.rotation);
+  if (!ctx.geometry) return { xF, yF, wF, hF, rotF };
 
-  sec3Body.appendChild(rotF.el);
+  const { body, nodes, axisVarBtns } = ctx.geometry;
+  const {
+    xyPair, whPair, lockAspectRow, lockAspectCb, trimRow, trimBtn, arcPair,
+    labelRow, labelInp, arcLabelEditRow, arcLabelEditBtn,
+    showLabelRow, showLabelCb, labelPosRow, labelPosSel, nodeSizeRow, nodeSizeInp,
+    labelerLenRow, labelerLenInp, labelerAngleRow, labelerAngleInp,
+    labelBgRow, labelBgCb, labelHaloRow, labelHaloInp, labelGridB,
+    labelerLine2Row, labelerLine2Btn, removeBranchBtn, branchHint, gapInput,
+    gapRow, gapInp, bodyScaleRow, bodyScaleInp,
+    axisVarRow, tickRow, tickInp, centerLineRow, centerLineSel, raDirRow, raDirSel,
+    pulleyVariantRow, pulleyVariantSel, clampFlipRow, clampFlipCb, scaleTextRow, scaleTextInp,
+  } = nodes;
 
-  // X/Y on one row, W/H on the next — compact pairs, left-aligned (not stretched).
-  const xyPair = document.createElement("div");
-  xyPair.className = "insp-geometry-pair";
-  xyPair.appendChild(xF.el);
-  xyPair.appendChild(yF.el);
-  sec3Body.appendChild(xyPair);
-
-  const whPair = document.createElement("div");
-  whPair.className = "insp-geometry-pair";
-  whPair.appendChild(wF.el);
-  whPair.appendChild(hF.el);
-  sec3Body.appendChild(whPair);
-  for (const el of [rotF.el, xyPair, whPair]) el.classList.add('insp-group-geometry');
-
-  const lockAspectRow = document.createElement("div");
-  lockAspectRow.className = "insp-row";
-  const lockAspectCb = document.createElement("input");
-  lockAspectCb.type = "checkbox";
-  lockAspectCb.className = "insp-cb";
-  const lockAspectLbl = document.createElement("label");
-  lockAspectLbl.className = "insp-field-label";
-  lockAspectLbl.textContent = "비율고정";
-  lockAspectRow.appendChild(lockAspectCb);
-  lockAspectRow.appendChild(lockAspectLbl);
-  sec3Body.appendChild(lockAspectRow);
   lockAspectCb.addEventListener("change", () => {
     const s = state.get();
     const id = (s.selectedIds || [])[0];
@@ -146,16 +119,6 @@ export function buildGeometrySection(ctx) {
   // ---- 여백 정리 (image·svgAsset): 상자를 실제로 보이는 그림에 맞춰 좁힌다.
   // 가위·지우개는 이미 자동으로 좁히지만, 옛 파일이나 여러 번 손댄 객체를 위한 손 경로다.
   // 실제 계산은 erase-tool.js의 trimSelectedBoxMargins → cut-geometry.js의 tightenBoxObject.
-  const trimRow = document.createElement("div");
-  trimRow.className = "insp-row";
-  const trimBtn = document.createElement("button");
-  trimBtn.type = "button";
-  trimBtn.className = "modal-btn";
-  trimBtn.style.width = "100%";
-  trimBtn.textContent = "여백 정리";
-  trimBtn.title = "상자를 실제로 보이는 그림에 맞춰 좁힙니다.\n빈 곳이 눌리거나 정렬·내보내기 여백이 어긋날 때 쓰세요.";
-  trimRow.appendChild(trimBtn);
-  sec3Body.appendChild(trimRow);
   trimBtn.addEventListener("click", async () => {
     const mod = await import("../erase-tool.js?v=1.7.0-four-session-integration");
     const n = mod.trimSelectedBoxMargins();
@@ -166,27 +129,13 @@ export function buildGeometrySection(ctx) {
 
   // anglearc-only rows: radius + start/sweep angle (math convention, CCW +). The
   // arc has no W/H/rotation — these replace those rows for an anglearc selection.
-  const radF = makePosRow("반지름", "radius", "0.1");
-  const saF  = makePosRow("시작각", "startAngle", "1");
-  const swF  = makePosRow("사잇각", "sweepAngle", "1");
-  sec3Body.appendChild(radF.el);
-  const arcPair = document.createElement("div");
-  arcPair.className = "insp-geometry-pair";
-  arcPair.appendChild(saF.el);
-  arcPair.appendChild(swF.el);
-  sec3Body.appendChild(arcPair);
+  const radF = makePosRow("반지름", "radius", "0.1", false, ctx.rows?.radius);
+  const saF = makePosRow("시작각", "startAngle", "1", false, ctx.rows?.startAngle);
+  const swF = makePosRow("사잇각", "sweepAngle", "1", false, ctx.rows?.sweepAngle);
 
   // anglearc-only: free-text label (default "θ"). User types verbatim — no
   // auto degree sign. Empty string is kept on the object; render.js draws no
   // label text when it's empty, but the arc itself stays.
-  const labelRow = document.createElement("div");
-  labelRow.className = "insp-row";
-  const labelLbl = document.createElement("label");
-  labelLbl.className = "insp-field-label";
-  labelLbl.textContent = "라벨";
-  const labelInp = document.createElement("input");
-  labelInp.type = "text";
-  labelInp.className = "insp-input";
   function commitArcLabel() {
     const s = state.get();
     const ids = s.selectedIds || [];
@@ -204,47 +153,11 @@ export function buildGeometrySection(ctx) {
   }
   labelInp.addEventListener("keydown", (e) => { if (e.key === "Enter") labelInp.blur(); });
   labelInp.addEventListener("blur", commitArcLabel);
-  labelRow.appendChild(labelLbl);
-  labelRow.appendChild(labelInp);
-  // 라벨 2×2 배열: [종류][위치] / [라벨][ ] — 편집/표시는 그리드 아래 전폭.
-  const labelGridA = document.createElement("div");
-  labelGridA.className = "insp-2col";
-  sec3Body.appendChild(labelGridA);
-  const objectLabelTypeRow = makeLabelTypeRow((o) => o.type === "anglearc" || o.type === "optics" || o.type === "circuit");
-  labelGridA.appendChild(objectLabelTypeRow.row);
-  { const l = objectLabelTypeRow.row.querySelector(".insp-field-label"); if (l) l.textContent = "종류"; }
-
-  // anglearc-only: 라벨 편집 button. Opens the SAME small text editor the labeler
-  // uses (writes obj.label), so θ can be changed to α/β/A/㉠/Ⅰ/m/h and simple
-  // formula-like symbols. The inline 라벨 input above still works for quick edits.
-  const arcLabelEditRow = document.createElement("div");
-  arcLabelEditRow.className = "insp-row";
-  const arcLabelEditLbl = document.createElement("label");
-  arcLabelEditLbl.className = "insp-field-label";
-  arcLabelEditLbl.textContent = "";
-  const arcLabelEditBtn = document.createElement("button");
-  arcLabelEditBtn.type = "button";
-  arcLabelEditBtn.textContent = "라벨 편집...";
-  arcLabelEditBtn.title = "각도 라벨/기호 입력기 열기";
-  arcLabelEditBtn.style.cssText = "padding:4px 10px;font-size: 11px;cursor:pointer;border:1px solid var(--border);border-radius:6px;background:var(--bg-input);color:var(--text-primary);";
+  const objectLabelTypeRow = makeLabelTypeRow((o) => o.type === "anglearc" || o.type === "optics" || o.type === "circuit", "objectType");
   arcLabelEditBtn.addEventListener("click", () => {
     const id = (state.get().selectedIds || [])[0];
     if (id) openAngleArcLabelEditor(id);
   });
-  arcLabelEditRow.appendChild(arcLabelEditLbl);
-  arcLabelEditRow.appendChild(arcLabelEditBtn);
-
-  // optics-only: show/hide toggle for the label (like the anglearc label visibility).
-  const showLabelRow = document.createElement("div");
-  showLabelRow.className = "insp-row";
-  const showLabelCb = document.createElement("input");
-  showLabelCb.type = "checkbox";
-  showLabelCb.className = "insp-cb";
-  const showLabelLbl = document.createElement("label");
-  showLabelLbl.className = "insp-field-label";
-  showLabelLbl.textContent = "라벨 표시";
-  showLabelRow.appendChild(showLabelCb);
-  showLabelRow.appendChild(showLabelLbl);
   showLabelCb.addEventListener("change", () => {
     const s = state.get();
     if (!(s.selectedIds || []).length) return;
@@ -258,51 +171,10 @@ export function buildGeometrySection(ctx) {
     });
   });
 
-  // node-only: label side (above/below). The label itself reuses labelRow above.
-  const labelPosRow = document.createElement("div");
-  labelPosRow.className = "insp-row";
-  const labelPosLbl = document.createElement("label");
-  labelPosLbl.className = "insp-field-label";
-  labelPosLbl.textContent = "위치";
-  const labelPosSel = document.createElement("select");
-  labelPosSel.className = "insp-input";
-  [["above", "위 (above)"], ["below", "아래 (below)"]].forEach(([val, text]) => {
-    const opt = document.createElement("option");
-    opt.value = val; opt.textContent = text;
-    labelPosSel.appendChild(opt);
-  });
-  labelPosRow.appendChild(labelPosLbl);
-  labelPosRow.appendChild(labelPosSel);
-  labelGridA.appendChild(labelPosRow);
-
   /* node-only: 점 지름(mm) — 표시점 크기를 숫자로 정한다(사용자 요구 2026-07-28).
    * 표시점은 bbox(w,h)로 저장되고 실제 점은 그 안에 비율로 그려지므로,
    * 입력값(지름) ↔ bbox 변환은 node-placement.js 의 식을 그대로 쓴다(두 곳이 어긋나면
    * 새로 놓은 점과 숫자로 고친 점의 크기가 달라진다). */
-  const nodeSizeRow = document.createElement("div");
-  nodeSizeRow.className = "insp-row";
-  const nodeSizeLbl = document.createElement("label");
-  nodeSizeLbl.className = "insp-field-label";
-  nodeSizeLbl.textContent = "점 지름";
-  const nodeSizeInp = document.createElement("input");
-  nodeSizeInp.type = "number";
-  nodeSizeInp.min = "0.2";
-  nodeSizeInp.max = "20";
-  nodeSizeInp.step = "0.1";
-  nodeSizeInp.className = "insp-input";
-  const nodeSizeWrap = document.createElement("span");
-  nodeSizeWrap.style.cssText = "position:relative;display:block;min-width:0;";
-  nodeSizeInp.style.cssText = "width:100%;box-sizing:border-box;padding-right:26px;";
-  const nodeSizeUnit = document.createElement("span");
-  nodeSizeUnit.textContent = "mm";
-  nodeSizeUnit.style.cssText = "position:absolute;right:8px;top:50%;transform:translateY(-50%);" +
-    "font-size:10px;color:var(--text-secondary);pointer-events:none;";
-  nodeSizeWrap.appendChild(nodeSizeInp);
-  nodeSizeWrap.appendChild(nodeSizeUnit);
-  nodeSizeRow.appendChild(nodeSizeLbl);
-  nodeSizeRow.appendChild(nodeSizeWrap);
-  labelGridA.appendChild(nodeSizeRow);
-
   // 입력할 때마다 반영하되 Undo 스냅샷은 편집 세션당 한 번(라벨 크기 행과 같은 방식).
   let nodeSizeSnap = null;
   const applyNodeSize = () => {
@@ -326,9 +198,6 @@ export function buildGeometrySection(ctx) {
   });
   nodeSizeInp.addEventListener("input", applyNodeSize);
   nodeSizeInp.addEventListener("change", () => { applyNodeSize(); nodeSizeSnap = null; });
-  labelGridA.appendChild(labelRow);      // 2행 1열: 라벨
-  sec3Body.appendChild(arcLabelEditRow); // 라벨 편집... (전폭)
-  sec3Body.appendChild(showLabelRow);    // 라벨 표시 (전폭)
   labelPosSel.addEventListener("change", () => {
     const s = state.get();
     if (!(s.selectedIds || []).length) return;
@@ -341,30 +210,6 @@ export function buildGeometrySection(ctx) {
       o.labelPos = val;
     });
   });
-
-  // labeler-only geometry (mirrors the straight-line inspector): 길이 + 각도 of the
-  // leader line. The labeler stores p1 (leader anchor on the graph) and p2 (label
-  // position); 길이 = |p2 − p1|, 각도 = atan2(p2−p1) in the SAME convention as the
-  // straight-line 각도 field. Text editing lives in the double-click dialog, NOT here.
-  // Editing keeps the anchor p1 fixed and repositions the label p2, preserving the
-  // other component — so the leader anchor stays put and labeler geometry is intact.
-  const labelerLenRow = document.createElement("div");
-  labelerLenRow.className = "insp-row";
-  const labelerLenLbl = document.createElement("label");
-  labelerLenLbl.className = "insp-field-label";
-  labelerLenLbl.textContent = "길이";
-  const labelerLenInp = document.createElement("input");
-  labelerLenInp.type = "number";
-  labelerLenInp.step = "0.1";
-  labelerLenInp.min = "0";
-  labelerLenInp.className = "insp-input";
-  const labelerLenUnit = document.createElement("span");
-  labelerLenUnit.className = "insp-unit";
-  labelerLenUnit.textContent = "mm";
-  labelerLenRow.appendChild(labelerLenLbl);
-  labelerLenRow.appendChild(labelerLenInp);
-  labelerLenRow.appendChild(labelerLenUnit);
-  sec3Body.appendChild(labelerLenRow);
 
   /* ---- 라벨 가림(할로) — 라벨이 있는 모든 도형 공통 ----
    * 기본은 '글자 모양대로만' 가린다(옆 글자를 건드리지 않는다).
@@ -383,31 +228,8 @@ export function buildGeometrySection(ctx) {
       if (value === null || value === false) delete o[prop]; else o[prop] = value;
     });
   }
-  const labelBgRow = document.createElement("div");
-  labelBgRow.className = "insp-row";
-  const labelBgLbl = document.createElement("label");
-  labelBgLbl.className = "insp-field-label";
-  labelBgLbl.textContent = "배경 가림";
-  const labelBgCb = document.createElement("input");
-  labelBgCb.type = "checkbox";
-  labelBgCb.title = "라벨 뒤를 흰 사각형으로 통째로 지웁니다(글자 사이 틈까지). 끄면 글자 모양대로만 가립니다";
-  labelBgRow.appendChild(labelBgLbl); labelBgRow.appendChild(labelBgCb);
-  sec3Body.appendChild(labelBgRow);
   labelBgCb.addEventListener("change", () => commitLabelProp("labelBg", labelBgCb.checked || null));
 
-  const labelHaloRow = document.createElement("div");
-  labelHaloRow.className = "insp-row";
-  const labelHaloLbl = document.createElement("label");
-  labelHaloLbl.className = "insp-field-label";
-  labelHaloLbl.textContent = "가림 굵기";
-  const labelHaloInp = document.createElement("input");
-  labelHaloInp.type = "number";
-  labelHaloInp.className = "insp-input";
-  labelHaloInp.min = 0; labelHaloInp.max = 0.6; labelHaloInp.step = 0.01;
-  labelHaloInp.placeholder = "0.13";
-  labelHaloInp.title = "글자 크기 대비 흰 테두리 굵기. 비우면 기본값 0.13";
-  labelHaloRow.appendChild(labelHaloLbl); labelHaloRow.appendChild(labelHaloInp);
-  sec3Body.appendChild(labelHaloRow);
   const fireHalo = () => {
     const raw = labelHaloInp.value.trim();
     if (raw === "") { commitLabelProp("haloRatio", null); return; }
@@ -425,23 +247,6 @@ export function buildGeometrySection(ctx) {
     }
   }
 
-  const labelerLine2Row = document.createElement("div");
-  labelerLine2Row.className = "insp-row";
-  labelerLine2Row.style.flexWrap = "wrap";
-  const labelerLine2Lbl = document.createElement("label");
-  labelerLine2Lbl.className = "insp-field-label";
-  labelerLine2Lbl.textContent = "라벨선";
-  const labelerLine2Btn = document.createElement("button");
-  labelerLine2Btn.type = "button";
-  labelerLine2Btn.className = "insp-input";
-  labelerLine2Btn.title = "시작점을 최대 5개까지 지정하고 Enter로 확정합니다";
-  labelerLine2Row.appendChild(labelerLine2Lbl);
-  labelerLine2Row.appendChild(labelerLine2Btn);
-  const removeBranchBtn = document.createElement("button");
-  removeBranchBtn.type = "button";
-  removeBranchBtn.className = "insp-input";
-  removeBranchBtn.textContent = "제거";
-  removeBranchBtn.title = "마지막으로 추가한 시작점을 제거합니다";
   removeBranchBtn.addEventListener("click", () => {
     commitSelectedObject((o) => {
       if (o.type !== "labeler" || o.locked || labelerAnchorCount(o) <= 1) return;
@@ -450,28 +255,6 @@ export function buildGeometrySection(ctx) {
       return true;
     });
   });
-  labelerLine2Row.appendChild(removeBranchBtn);
-  sec3Body.appendChild(labelerLine2Row);
-  const branchHint = document.createElement("span");
-  Object.assign(branchHint.style, { flexBasis: "100%", fontSize: "11px", color: "var(--text-secondary)" });
-  labelerLine2Row.appendChild(branchHint);
-  const labelerGapRow = document.createElement("div");
-  labelerGapRow.className = "insp-row";
-  labelerGapRow.style.flexBasis = "100%";
-  const gapLabel = document.createElement("label");
-  gapLabel.className = "insp-field-label";
-  gapLabel.textContent = "선–글자 간격";
-  const gapInput = document.createElement("input");
-  gapInput.type = "number";
-  gapInput.min = "0";
-  gapInput.step = "0.1";
-  gapInput.className = "insp-input";
-  gapInput.setAttribute("aria-label", "선–글자 간격");
-  const gapUnit = document.createElement("span");
-  gapUnit.className = "insp-unit";
-  gapUnit.textContent = "mm";
-  labelerGapRow.append(gapLabel, gapInput, gapUnit);
-  labelerLine2Row.appendChild(labelerGapRow);
   let gapUndoRecorded = false;
   let gapEditedId = null;
   gapInput.addEventListener("focus", () => {
@@ -537,23 +320,6 @@ export function buildGeometrySection(ctx) {
   labelerLenInp.addEventListener("keydown", (e) => { if (e.key === "Enter") labelerLenInp.blur(); });
   labelerLenInp.addEventListener("blur", commitLabelerLength);
 
-  const labelerAngleRow = document.createElement("div");
-  labelerAngleRow.className = "insp-row";
-  const labelerAngleLbl = document.createElement("label");
-  labelerAngleLbl.className = "insp-field-label";
-  labelerAngleLbl.textContent = "각도";
-  const labelerAngleInp = document.createElement("input");
-  labelerAngleInp.type = "number";
-  labelerAngleInp.step = "1";
-  labelerAngleInp.className = "insp-input";
-  const labelerAngleUnit = document.createElement("span");
-  labelerAngleUnit.className = "insp-unit";
-  labelerAngleUnit.textContent = "°";
-  labelerAngleRow.appendChild(labelerAngleLbl);
-  labelerAngleRow.appendChild(labelerAngleInp);
-  labelerAngleRow.appendChild(labelerAngleUnit);
-  sec3Body.appendChild(labelerAngleRow);
-
   function commitLabelerAngle() {
     const val = parseFloat(labelerAngleInp.value);
     if (!isFinite(val)) return;
@@ -611,30 +377,10 @@ export function buildGeometrySection(ctx) {
     o.labelOuterType = s.outer.type || "label";
   }
 
-  // 라벨 2×2 배열: [안쪽 글자][서체] / [바깥 글자][위치] + [크기]
-  const labelGridB = document.createElement("div");
-  labelGridB.className = "insp-2col";
-  sec3Body.appendChild(labelGridB);
-
   /* 체크박스를 머리글에 얹은 글자 입력 칸. 체크를 끄면 글자를 비우되 이번 세션 동안은
    * 기억해 둔다(stash) — 껐다 켰다 하며 비교할 때 다시 타이핑하지 않게. */
-  function makeSlotTextRow(labelText, prop, onToggle) {
-    const row = document.createElement("div");
-    row.className = "insp-row";
-    const lbl = document.createElement("label");
-    lbl.className = "insp-field-label";
-    lbl.style.cssText = "display:flex;align-items:center;gap:4px;";
-    const cb = document.createElement("input");
-    cb.type = "checkbox";
-    cb.style.cssText = "width:auto;flex:0 0 auto;margin:0;";
-    lbl.appendChild(cb);
-    lbl.appendChild(document.createTextNode(labelText));
-    const inp = document.createElement("input");
-    inp.type = "text";
-    inp.maxLength = 60;
-    inp.className = "insp-input";
-    row.appendChild(lbl);
-    row.appendChild(inp);
+  function bindSlotText(prop, onToggle) {
+    const row = nodes[prop + "Row"], cb = nodes[prop + "Cb"], inp = nodes[prop + "Inp"];
 
     const stash = new Map(); // objId → 껐을 때의 글자
     let pendingId = null;    // 켰지만 아직 글자를 안 넣은 객체 — 체크가 되돌아가지 않게
@@ -692,22 +438,9 @@ export function buildGeometrySection(ctx) {
   }
 
   /* 드롭다운 한 줄 — 값이 정해진 목록 안에 있을 때만 쓴다. */
-  function makeSlotSelectRow(labelText, prop, options, fallback) {
-    const row = document.createElement("div");
-    row.className = "insp-row";
-    const lbl = document.createElement("label");
-    lbl.className = "insp-field-label";
-    lbl.textContent = labelText;
-    const sel = document.createElement("select");
-    sel.className = "insp-input";
-    options.forEach(([val, text]) => {
-      const opt = document.createElement("option");
-      opt.value = val; opt.textContent = text;
-      sel.appendChild(opt);
-    });
-    row.appendChild(lbl);
-    row.appendChild(sel);
-    const allowed = options.map(([v]) => v);
+  function bindSlotSelect(prop, fallback) {
+    const row = nodes[prop + "Row"], sel = nodes[prop + "Sel"];
+    const allowed = Array.from(sel.options, option => option.value);
     sel.addEventListener("change", () => {
       const val = allowed.includes(sel.value) ? sel.value : fallback;
       commitSelectedObject((o) => {
@@ -726,21 +459,11 @@ export function buildGeometrySection(ctx) {
     };
   }
 
-  /* 배치: [✓안쪽][서체] / [✓바깥][서체] / [위치][크기]
-   * 서체를 같은 열에 세워 두 슬롯을 나란히 읽게 한다(DESIGN 13-1 세로 기준선). */
-  const LABEL_FONTS = [["quantity", "물리량"], ["label", "이름표"]];
-  const boxInnerRow = makeSlotTextRow("안쪽", "labelInner", () => syncBoxLabelEnabled());
-  const boxInnerTypeRow = makeSlotSelectRow("서체", "labelInnerType", LABEL_FONTS, "quantity");
-  const boxOuterRow = makeSlotTextRow("바깥", "labelOuter", () => syncBoxLabelEnabled());
-  // 바깥도 물리량을 쓸 수 있다(2026-07-31). 기본은 이름표 — 옛 그림이 그대로 보이게.
-  const boxOuterTypeRow = makeSlotSelectRow("서체", "labelOuterType", LABEL_FONTS, "label");
-  const boxOuterPosRow = makeSlotSelectRow("위치", "labelOuterPos",
-    [["above", "위"], ["below", "아래"], ["left", "왼쪽"], ["right", "오른쪽"]], "right");
-  labelGridB.appendChild(boxInnerRow.row);
-  labelGridB.appendChild(boxInnerTypeRow.row);
-  labelGridB.appendChild(boxOuterRow.row);
-  labelGridB.appendChild(boxOuterTypeRow.row);
-  labelGridB.appendChild(boxOuterPosRow.row);
+  const boxInnerRow = bindSlotText("labelInner", () => syncBoxLabelEnabled());
+  const boxInnerTypeRow = bindSlotSelect("labelInnerType", "quantity");
+  const boxOuterRow = bindSlotText("labelOuter", () => syncBoxLabelEnabled());
+  const boxOuterTypeRow = bindSlotSelect("labelOuterType", "label");
+  const boxOuterPosRow = bindSlotSelect("labelOuterPos", "right");
 
   /* 꺼진 슬롯의 서체·위치는 쓸 데가 없다 → 비활성(조건을 채우면 쓸 수 있다는 뜻, DESIGN 13-3). */
   function syncBoxLabelEnabled(locked = false) {
@@ -769,20 +492,9 @@ export function buildGeometrySection(ctx) {
   };
 
   // ---- rect/ellipse 라벨 크기 (Group 6 task 6): per-box label font size. ----
-  const boxLabelSizeRow = makeLabelSizeRow((o) => o.type === "rect" || o.type === "ellipse", "크기");
-  labelGridB.appendChild(boxLabelSizeRow.row); // 3행 1열: 크기 (두 슬롯이 공유)
+  const boxLabelSizeRow = makeLabelSizeRow((o) => o.type === "rect" || o.type === "ellipse", "boxSize");
 
   // capacitor-only: plate separation 간격 (world mm).
-  const gapRow = document.createElement("div");
-  gapRow.className = "insp-row";
-  const gapLbl = document.createElement("label");
-  gapLbl.className = "insp-field-label";
-  gapLbl.textContent = "간격";
-  const gapInp = document.createElement("input");
-  gapInp.type = "number";
-  gapInp.step = "0.1";
-  gapInp.min = "0.1";
-  gapInp.className = "insp-input";
   function commitGap() {
     const val = parseFloat(gapInp.value);
     if (!isFinite(val) || val <= 0) return;
@@ -799,32 +511,10 @@ export function buildGeometrySection(ctx) {
   }
   gapInp.addEventListener("keydown", (e) => { if (e.key === "Enter") gapInp.blur(); });
   gapInp.addEventListener("blur", commitGap);
-  gapRow.appendChild(gapLbl);
-  gapRow.appendChild(gapInp);
-  sec3Body.appendChild(gapRow);
 
-  const circuitHeightF = makePosRow("높이", "height", "0.1");
-  sec3Body.appendChild(circuitHeightF.el);
+  const circuitHeightF = makePosRow("높이", "height", "0.1", false, ctx.rows?.height);
 
   // 회로 소자 크기 배율(2026-07-31): 몸통·원·기호가 함께 커진다. 단자 위치는 그대로.
-  const bodyScaleRow = document.createElement("div");
-  bodyScaleRow.className = "insp-row";
-  const bodyScaleLbl = document.createElement("label");
-  bodyScaleLbl.className = "insp-field-label";
-  bodyScaleLbl.textContent = "소자 크기";
-  const bodyScaleInp = document.createElement("input");
-  bodyScaleInp.type = "number";
-  bodyScaleInp.step = "0.1";
-  bodyScaleInp.min = "0.5";
-  bodyScaleInp.max = "3";
-  bodyScaleInp.className = "insp-input";
-  const bodyScaleUnit = document.createElement("span");
-  bodyScaleUnit.className = "insp-unit";
-  bodyScaleUnit.textContent = "×";
-  bodyScaleRow.appendChild(bodyScaleLbl);
-  bodyScaleRow.appendChild(bodyScaleInp);
-  bodyScaleRow.appendChild(bodyScaleUnit);
-  sec3Body.appendChild(bodyScaleRow);
   function commitBodyScale() {
     const val = parseFloat(bodyScaleInp.value);
     if (!isFinite(val) || val <= 0) return;
@@ -840,11 +530,6 @@ export function buildGeometrySection(ctx) {
   // axes-only: 형태(축 모양) 3종 전환 + X/Y 라벨 + 눈금 간격. Shown only when a single
   // 좌표축 is selected. Reuses existing fields (axisVariant/labelX/labelY/tickSpacing);
   // each control commits on click or Enter/blur with one undo snapshot, like the rows above.
-  const AXIS_VARIANTS = [
-    { id: "cross",    label: "십자" },
-    { id: "quadrant", label: "L자" },
-    { id: "single",   label: "직선" },
-  ];
   // Mutate the single selected axes object under one undo snapshot. `apply` returns
   // false when nothing changed → no undo entry is pushed (mirrors commitGap/commitArcLabel).
   function commitAxes(apply) {
@@ -859,20 +544,7 @@ export function buildGeometrySection(ctx) {
     });
   }
 
-  const axisVarRow = document.createElement("div");
-  axisVarRow.className = "insp-row";
-  const axisVarLbl = document.createElement("label");
-  axisVarLbl.className = "insp-field-label";
-  axisVarLbl.textContent = "형태";
-  axisVarRow.appendChild(axisVarLbl);
-  const axisVarBtns = {};
-  AXIS_VARIANTS.forEach(({ id, label }) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.textContent = label;
-    btn.style.cssText =
-      "flex:1;padding:4px 0;margin-left:4px;border:1px solid var(--border);border-radius:4px;" +
-      "background:var(--bg-input);color:#ddd;cursor:pointer;font-size: 12px;";
+  for (const [id, btn] of Object.entries(axisVarBtns)) {
     btn.addEventListener("click", () =>
       commitAxes((o) => {
         if ((o.axisVariant || "cross") === id) return false;
@@ -880,20 +552,10 @@ export function buildGeometrySection(ctx) {
         return true;
       })
     );
-    axisVarBtns[id] = btn;
-    axisVarRow.appendChild(btn);
-  });
-  sec3Body.appendChild(axisVarRow);
+  }
 
-  function makeAxisLabelRow(labelText, field) {
-    const row = document.createElement("div");
-    row.className = "insp-row";
-    const lbl = document.createElement("label");
-    lbl.className = "insp-field-label";
-    lbl.textContent = labelText;
-    const inp = document.createElement("input");
-    inp.type = "text";
-    inp.className = "insp-input";
+  function bindAxisLabel(field) {
+    const row = nodes[field + "Row"], inp = nodes[field + "Inp"];
     function commit() {
       commitAxes((o) => {
         if ((o[field] ?? "") === inp.value) return false;
@@ -903,26 +565,11 @@ export function buildGeometrySection(ctx) {
     }
     inp.addEventListener("keydown", (e) => { if (e.key === "Enter") inp.blur(); });
     inp.addEventListener("blur", commit);
-    row.appendChild(lbl);
-    row.appendChild(inp);
-    sec3Body.appendChild(row);
     return { row, inp };
   }
-  const axisLabelXRow = makeAxisLabelRow("X 라벨", "labelX");
-  const axisLabelYRow = makeAxisLabelRow("Y 라벨", "labelY");
-  const axisLabelTypeRow = makeLabelTypeRow((o) => o.type === "axes");
-  sec3Body.appendChild(axisLabelTypeRow.row);
-
-  const tickRow = document.createElement("div");
-  tickRow.className = "insp-row";
-  const tickLbl = document.createElement("label");
-  tickLbl.className = "insp-field-label";
-  tickLbl.textContent = "눈금 간격";
-  const tickInp = document.createElement("input");
-  tickInp.type = "number";
-  tickInp.step = "0.5";
-  tickInp.min = "0.5";
-  tickInp.className = "insp-input";
+  const axisLabelXRow = bindAxisLabel("labelX");
+  const axisLabelYRow = bindAxisLabel("labelY");
+  const axisLabelTypeRow = makeLabelTypeRow((o) => o.type === "axes", "axisType");
   function commitTick() {
     const val = parseFloat(tickInp.value);
     if (!isFinite(val)) return;
@@ -935,18 +582,8 @@ export function buildGeometrySection(ctx) {
   }
   tickInp.addEventListener("keydown", (e) => { if (e.key === "Enter") tickInp.blur(); });
   tickInp.addEventListener("blur", commitTick);
-  tickRow.appendChild(tickLbl);
-  tickRow.appendChild(tickInp);
-  sec3Body.appendChild(tickRow);
-
   // lens-only: 중앙 세로 점선 옵션 (none/top/bottom/full). Shown only when a single
   // convex_lens or concave_lens is selected (mirrors the axes-only block above).
-  const CENTERLINE_OPTS = [
-    { id: "none",   label: "없음" },
-    { id: "top",    label: "위쪽" },
-    { id: "bottom", label: "아래쪽" },
-    { id: "full",   label: "전체" },
-  ];
   // Mutate the single selected lens object under one undo snapshot, like commitAxes.
   function commitLens(apply) {
     const s = state.get();
@@ -960,19 +597,6 @@ export function buildGeometrySection(ctx) {
       s2.undoStack.push(snap); s2.redoStack = [];
     });
   }
-
-  const centerLineRow = document.createElement("div");
-  centerLineRow.className = "insp-row";
-  const centerLineLbl = document.createElement("label");
-  centerLineLbl.className = "insp-field-label";
-  centerLineLbl.textContent = "중앙 점선";
-  const centerLineSel = document.createElement("select");
-  centerLineSel.className = "insp-input";
-  CENTERLINE_OPTS.forEach(({ id, label }) => {
-    const opt = document.createElement("option");
-    opt.value = id; opt.textContent = label;
-    centerLineSel.appendChild(opt);
-  });
   centerLineSel.addEventListener("change", () => {
     commitLens((o) => {
       if ((o.centerLine || "none") === centerLineSel.value) return false;
@@ -980,20 +604,11 @@ export function buildGeometrySection(ctx) {
       return true;
     });
   });
-  centerLineRow.appendChild(centerLineLbl);
-  centerLineRow.appendChild(centerLineSel);
-  sec3Body.appendChild(centerLineRow);
 
   // diode-only: two terminal labels (단자1 / 단자2) replacing the single 라벨 row.
-  function makeTermRow(labelText, idx) {
-    const row = document.createElement("div");
-    row.className = "insp-row";
-    const lbl = document.createElement("label");
-    lbl.className = "insp-field-label";
-    lbl.textContent = labelText;
-    const inp = document.createElement("input");
-    inp.type = "text";
-    inp.className = "insp-input";
+  function bindTerminal(idx) {
+    const key = "term" + (idx + 1);
+    const row = nodes[key + "Row"], inp = nodes[key + "Inp"];
     function commit() {
       const s = state.get();
       if (!(s.selectedIds || []).length) return;
@@ -1010,36 +625,14 @@ export function buildGeometrySection(ctx) {
     }
     inp.addEventListener("keydown", (e) => { if (e.key === "Enter") inp.blur(); });
     inp.addEventListener("blur", commit);
-    row.appendChild(lbl);
-    row.appendChild(inp);
-    sec3Body.appendChild(row);
     return { el: row, inp };
   }
-  const term1 = makeTermRow("단자1", 0);
-  const term2 = makeTermRow("단자2", 1);
-  const terminalLabelTypeRow = makeLabelTypeRow((o) => o.type === "circuit" && o.element === "diode");
-  sec3Body.appendChild(terminalLabelTypeRow.row);
+  const term1 = bindTerminal(0);
+  const term2 = bindTerminal(1);
+  const terminalLabelTypeRow = makeLabelTypeRow((o) => o.type === "circuit" && o.element === "diode", "terminalType");
 
-  const raSizeF = makePosRow("크기", "size", "0.1");
-  const raAngleF = makePosRow("각도", "angle", "1");
-  const raDirRow = document.createElement("div");
-  raDirRow.className = "insp-row";
-  const raDirLbl = document.createElement("label");
-  raDirLbl.className = "insp-field-label";
-  raDirLbl.textContent = "방향";
-  const raDirSel = document.createElement("select");
-  raDirSel.className = "insp-input";
-  [["1", "시계반대"], ["-1", "시계"]].forEach(([value, label]) => {
-    const opt = document.createElement("option");
-    opt.value = value;
-    opt.textContent = label;
-    raDirSel.appendChild(opt);
-  });
-  raDirRow.appendChild(raDirLbl);
-  raDirRow.appendChild(raDirSel);
-  sec3Body.appendChild(raSizeF.el);
-  sec3Body.appendChild(raAngleF.el);
-  sec3Body.appendChild(raDirRow);
+  const raSizeF = makePosRow("크기", "size", "0.1", false, ctx.rows?.size);
+  const raAngleF = makePosRow("각도", "angle", "1", false, ctx.rows?.angle);
 
   raDirSel.addEventListener("change", () => {
     const next = parseInt(raDirSel.value, 10) || 1;
@@ -1050,31 +643,10 @@ export function buildGeometrySection(ctx) {
     });
   });
 
-  const appLengthF = makePosRow("길이", "length", "0.1");
-  const appAngleF = makePosRow("각도", "angle", "1");
-  const appThicknessF = makePosRow("굵기", "thickness", "0.1");
-  const appNeedleF = makePosRow("방향각", "needleAngle", "1");
-  sec3Body.appendChild(appLengthF.el);
-  sec3Body.appendChild(appAngleF.el);
-  sec3Body.appendChild(appThicknessF.el);
-  sec3Body.appendChild(appNeedleF.el);
-
-  const pulleyVariantRow = document.createElement("div");
-  pulleyVariantRow.className = "insp-row";
-  const pulleyVariantLbl = document.createElement("label");
-  pulleyVariantLbl.className = "insp-field-label";
-  pulleyVariantLbl.textContent = "형태";
-  const pulleyVariantSel = document.createElement("select");
-  pulleyVariantSel.className = "insp-input";
-  [["basic", "기본형"], ["simple", "단순형"]].forEach(([value, label]) => {
-    const opt = document.createElement("option");
-    opt.value = value;
-    opt.textContent = label;
-    pulleyVariantSel.appendChild(opt);
-  });
-  pulleyVariantRow.appendChild(pulleyVariantLbl);
-  pulleyVariantRow.appendChild(pulleyVariantSel);
-  sec3Body.appendChild(pulleyVariantRow);
+  const appLengthF = makePosRow("길이", "length", "0.1", false, ctx.rows?.length);
+  const appAngleF = makePosRow("각도", "angle", "1", false, ctx.rows?.appAngle);
+  const appThicknessF = makePosRow("굵기", "thickness", "0.1", false, ctx.rows?.thickness);
+  const appNeedleF = makePosRow("방향각", "needleAngle", "1", false, ctx.rows?.needleAngle);
   pulleyVariantSel.addEventListener("change", () => {
     commitSelectedObject((o) => {
       if (o.type !== "apparatus" || o.kind !== "pulley" || (o.variant || "basic") === pulleyVariantSel.value) return false;
@@ -1083,17 +655,6 @@ export function buildGeometrySection(ctx) {
     });
   });
 
-  const clampFlipRow = document.createElement("div");
-  clampFlipRow.className = "insp-row";
-  const clampFlipCb = document.createElement("input");
-  clampFlipCb.type = "checkbox";
-  clampFlipCb.className = "insp-cb";
-  const clampFlipLbl = document.createElement("label");
-  clampFlipLbl.className = "insp-field-label";
-  clampFlipLbl.textContent = "좌우 반전";
-  clampFlipRow.appendChild(clampFlipCb);
-  clampFlipRow.appendChild(clampFlipLbl);
-  sec3Body.appendChild(clampFlipRow);
   clampFlipCb.addEventListener("change", () => {
     const next = clampFlipCb.checked;
     commitSelectedObject((o) => {
@@ -1103,17 +664,6 @@ export function buildGeometrySection(ctx) {
     });
   });
 
-  const scaleTextRow = document.createElement("div");
-  scaleTextRow.className = "insp-row";
-  const scaleTextLbl = document.createElement("label");
-  scaleTextLbl.className = "insp-field-label";
-  scaleTextLbl.textContent = "표시값";
-  const scaleTextInp = document.createElement("input");
-  scaleTextInp.type = "text";
-  scaleTextInp.className = "insp-input";
-  scaleTextRow.appendChild(scaleTextLbl);
-  scaleTextRow.appendChild(scaleTextInp);
-  sec3Body.appendChild(scaleTextRow);
   scaleTextInp.addEventListener("keydown", (e) => { if (e.key === "Enter") scaleTextInp.blur(); });
   scaleTextInp.addEventListener("blur", () => {
     commitSelectedObject((o) => {
@@ -1123,8 +673,7 @@ export function buildGeometrySection(ctx) {
     });
   });
 
-  const sec3 = makeSection("크기·위치", sec3Body);
-  sec3.classList.add("insp-section-geometry");
+  const sec3 = makeSection("크기·위치", body);
 
   return {
     sec3, xF, yF, wF, hF, rotF, xyPair, whPair, lockAspectRow, lockAspectCb, trimRow,

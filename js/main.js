@@ -1,3 +1,5 @@
+import { registerEscapeLayer } from "./escape-layers.js?v=1.7.0-four-session-integration";
+import { imageEditor } from './image-editor.js?v=1.7.0-four-session-integration';
 import { initFigureStudio } from './figure-studio.js?v=1.7.0-four-session-integration';
 import { clipConsumeRef, clipKindFor, clipAiReference, clipList, clipThumbSrc, clipCanvasMm } from "./drawer.js?v=1.7.0-four-session-integration";
 import { mountClipboard, mountClipHeaderButton, makeOSFollower, clipKey, clipOpenKey } from "./clipboard-view.js?v=1.7.0-four-session-integration";
@@ -37,7 +39,7 @@ import { state } from "./state.js?v=1.7.0-four-session-integration";
 import { render, setSmartGuides } from "./render.js?v=1.7.0-four-session-integration";
 import { initViewport, primeCanvasBox, getZoom, screenToWorld, centerView, setCanvasLockMode, zoomPercent, zoomByStep, fitArtboard, fitDefault, setZoomPercent, fitBounds } from "./viewport.js?v=1.7.0-four-session-integration";
 import { initZoomReadoutLifecycle } from "./zoom-readout-lifecycle.js?v=1.7.0-four-session-integration";
-import { initTools } from "./tools.js?v=1.7.0-four-session-integration";
+import { initTools, setActiveTool } from "./tools.js?v=1.7.0-four-session-integration";
 import { initCanvasEscape } from "./canvas-escape.js?v=1.7.0-four-session-integration";
 import { initLabApparatusEditing } from "./tools/lab-apparatus.js?v=1.7.0-four-session-integration";
 import { initOpticalBenchEditing } from "./tools/optical-bench.js?v=1.7.0-four-session-integration";
@@ -96,7 +98,7 @@ import { initChemGraphSection } from "./inspector/section-chemgraph.js?v=1.7.0-f
 import { initElectrodeSection } from "./inspector/section-electrode.js?v=1.7.0-four-session-integration";
 import { initPeriodicSection } from "./inspector/section-periodic.js?v=1.7.0-four-session-integration";
 import { initAutosave } from "./autosave.js?v=1.7.0-four-session-integration";
-import { initPages, switchPage, resetPageHistory } from "./pages.js?v=1.7.0-four-session-integration";
+import { initPages, switchPage, resetPageHistory, pageCommands } from "./pages.js?v=1.7.0-four-session-integration";
 import { localizeShortcutLabels, blocksCanvasShortcut, isEditingTarget, isComposingKey, IS_MAC as IS_MAC_ZOOM } from "./platform.js?v=1.7.0-four-session-integration";
 import { initModalDrag } from "./modal-drag.js?v=1.7.0-four-session-integration";
 import { initSteppers } from "./stepper.js?v=1.7.0-four-session-integration";
@@ -124,125 +126,6 @@ initAppSwitch();
 installAppLock();
 initVisitorStats();
 initBugReporter(state);
-// Canvas interaction transfers keyboard ownership away from the last toolbar button.
-svg.setAttribute("tabindex", "0");
-svg.addEventListener("pointerdown", (event) => {
-  if (event.button === 0 && !event.target.closest("input, textarea, [contenteditable]")) {
-    svg.classList.add("pointer-focused");
-    svg.focus({ preventScroll: true });
-  }
-});
-svg.addEventListener("blur", () => svg.classList.remove("pointer-focused"));
-// 11-11 사용자: AI 창·편집 창을 닫고 돌아올 때 코드가 캔버스에 초점을 주면 파란 테두리가 생겼다.
-// 키보드 Tab으로 들어온 경우에만 테두리를 보이고, 그 밖의 초점(코드가 돌려준 것)은 마우스와 같이 조용히.
-let canvasTabFocus = false;
-document.addEventListener("keydown", (event) => { canvasTabFocus = event.key === "Tab"; }, true);
-document.addEventListener("pointerdown", () => { canvasTabFocus = false; }, true);
-svg.addEventListener("focus", () => { if (!canvasTabFocus) svg.classList.add("pointer-focused"); });
-const zoomReadout = document.getElementById("zoom-readout");
-// 캔버스 오른쪽 아래 확대 단추: − / 배율(누르면 100%) / + / 맞춤 — 100% = 도화지 전체가 보이는 크기
-{
-  // 확대 묶음(11-04): − 82%▾ + ⤢ — 숫자를 누르면 배율 목록(맞춤·고른 것·82% 기본·50~200%)
-  const zoomBox = document.querySelector(".canvas-zoom"), zoomMenu = zoomBox?.querySelector(".canvas-zoom-menu");
-  const setMenu = open => { if (!zoomMenu) return; zoomMenu.hidden = !open; zoomReadout?.setAttribute("aria-expanded", String(open)); };
-  const fitSelected = () => {
-    const s = state.get(), ids = new Set(s.selectedIds || []);
-    if (!ids.size) return fitArtboard(state);
-    const b = getContentBounds({ ...s, objects: s.objects.filter(o => ids.has(o.id)) });
-    return b ? fitBounds(state, b) : fitArtboard(state);
-  };
-  const applyZoom = key => {
-    if (key === "fit") fitArtboard(state); else if (key === "sel") fitSelected(); else setZoomPercent(state, Number(key));
-  };
-  zoomBox?.addEventListener("click", (event) => {
-    const set = event.target.closest?.("[data-zoom-set]")?.dataset.zoomSet;
-    // 확대·축소는 메뉴를 열어 둔 채 여러 번 누를 수 있게(배율 B안), 나머지는 고르면 닫는다.
-    if (set === "in" || set === "out") { zoomByStep(state, set === "in" ? 1 : -1); return; }
-    if (set) { applyZoom(set); setMenu(false); return; }
-    const action = event.target.closest?.("[data-canvas-zoom]")?.dataset.canvasZoom;
-    if (action === "in" || action === "out") zoomByStep(state, action === "in" ? 1 : -1);
-    else if (action === "menu") setMenu(zoomMenu?.hidden);
-    else if (action === "fit") fitArtboard(state);
-    else if (action === "default") fitDefault(state);
-  });
-  document.addEventListener("pointerdown", event => { if (zoomMenu && !zoomMenu.hidden && !zoomBox.contains(event.target)) setMenu(false); }, true);
-  document.addEventListener("keydown", event => { if (event.key === "Escape" && zoomMenu && !zoomMenu.hidden) { setMenu(false); event.stopPropagation(); } }, true);
-  // ⇧1 도화지 맞춤 · ⇧2 고른 것에 맞춤(Figma·Photoshop과 같은 키)
-  window.addEventListener("keydown", event => {
-    if (!event.shiftKey || event.metaKey || event.ctrlKey || event.altKey || blocksCanvasShortcut(event)) return;
-    if (event.code === "Digit1") { event.preventDefault(); fitArtboard(state); }
-    else if (event.code === "Digit2") { event.preventDefault(); fitSelected(); }
-  });
-  for (const kbd of zoomMenu?.querySelectorAll("kbd[data-sc]") || []) kbd.textContent = IS_MAC_ZOOM ? kbd.dataset.sc.replace("Shift+", "⇧").replace("Mod+", "⌘").replace("=", "+").replace(/-$/, "−") : kbd.dataset.sc.replace("Mod+", "Ctrl+").replace("+=", "++").replace(/-$/, "−");
-}
-
-/* ===== APP FULLSCREEN (native browser or desktop window; artboard state remains unchanged) ===== */
-(function initFullscreen() {
-  const btn = document.getElementById("fullscreen-toggle");
-  if (!btn) return;
-
-  const nativeFullscreen = window.fiveEDesktop?.fullscreen;
-  const browserFullscreenElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
-
-  const syncButton = (active) => {
-    if (nativeFullscreen) document.documentElement.classList.toggle("is-native-fullscreen", Boolean(active));
-    btn.setAttribute("aria-pressed", String(active));
-    const label = active ? "전체화면 해제" : "전체화면";
-    btn.setAttribute("aria-label", label);
-    btn.title = `${label} (Alt+Enter)`;
-  };
-  const syncBrowserFullscreen = () => syncButton(Boolean(browserFullscreenElement()));
-  const showBrowserFullscreenError = (operation) => {
-    syncBrowserFullscreen();
-    const message = operation === "exit" ? "전체화면을 해제하지 못했습니다. 다시 시도해 주세요." : "전체화면을 시작하지 못했습니다. 다시 시도해 주세요.";
-    btn.setAttribute("aria-label", message);
-    btn.title = message;
-    void showAlert(message, { title: "전체화면" });
-  };
-  const toggleFullscreen = async () => {
-    if (document.documentElement.dataset.mode === "lite") return;
-    let browserOperation = "enter";
-    try {
-      if (nativeFullscreen) {
-        await nativeFullscreen.toggle();
-        return;
-      }
-      if (browserFullscreenElement()) {
-        browserOperation = "exit";
-        const exit = document.exitFullscreen || document.webkitExitFullscreen;
-        if (!exit) throw new Error("Fullscreen exit is unavailable");
-        await exit.call(document);
-        return;
-      }
-      const request = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
-      if (!request) throw new Error("Fullscreen is unavailable");
-      await request.call(document.documentElement);
-    } catch (error) {
-      console.error("Unable to toggle fullscreen", error);
-      if (!nativeFullscreen) showBrowserFullscreenError(browserOperation);
-    }
-  };
-
-  btn.addEventListener("click", toggleFullscreen);
-  if (nativeFullscreen) {
-    nativeFullscreen.onChange(syncButton);
-    nativeFullscreen.get().then(syncButton).catch((error) => {
-      console.error("Unable to read fullscreen state", error);
-    });
-  } else {
-    document.addEventListener("fullscreenchange", syncBrowserFullscreen);
-    document.addEventListener("webkitfullscreenchange", syncBrowserFullscreen);
-    syncBrowserFullscreen();
-  }
-  window.addEventListener("keydown", (e) => {
-    if (!e.altKey || e.key !== "Enter" || e.repeat) return;
-    // 글 칸 안·한글 조합 중·이미 다른 처리기가 받은 ⌥↩는 전체 화면으로 바꾸지 않는다.
-    if (e.defaultPrevented || isComposingKey(e) || isEditingTarget(e.target)) return;
-    e.preventDefault();
-    toggleFullscreen();
-  });
-})();
-
 let graphEntryMenu = null;
 (function initGraphLauncherState() {
   const btn = document.getElementById("graph-tool-open");
@@ -288,38 +171,32 @@ let graphEntryMenu = null;
   attachAppearanceMenu(btn, root);
 })();
 
-/* ----- projection of viewBox onto the SVG element ----- */
-function applyViewBox(s, change) {
-  if (change === 'native-text-input' && s.draftText?.nativeEditor) return;
-  const { x, y, w, h } = s.viewBox;
-  svg.setAttribute("viewBox", `${x} ${y} ${w} ${h}`);
-  // 12-02: 배율 글자는 다음 프레임에 한 번만, 값이 바뀌었을 때만 쓴다. 장면을 갈아 끼운 직후 바로 재면
-  // getBoundingClientRect·getScreenCTM이 갱신마다 레이아웃을 강제했다(끌기 한 걸음 비용의 약 1/3).
-  if (zoomReadout && !zoomReadoutFrame) zoomReadoutFrame = requestAnimationFrame(syncZoomReadout);
-}
-let zoomReadoutFrame = 0;
-function syncZoomReadout() {
-  zoomReadoutFrame = 0;
-  const text = `${zoomPercent(state)}%`;
-  if (zoomReadout.textContent !== text) zoomReadout.textContent = text;
-}
-
-/* ----- subscribe: every state.update() repaints + re-projects viewBox ----- */
-// render runs automatically on data change (data-as-truth, DESIGN 1-1).
-// 12-02: 장면을 바꾸기 전에 캔버스 상자를 한 번 재 둔다 — 바로 뒤 viewport 구독자가 장면을 갈아 끼운 뒤
-// 다시 재며 레이아웃을 강제하지 않게(캔버스 상자 크기는 장면 내용·viewBox와 관계없다).
-state.subscribe((s, change) => {
-  if (!(change === 'native-text-input' && s.draftText?.nativeEditor)) primeCanvasBox(svg);
-  render(s, change);
+// 화면은 React가 관리하고 문서 변경과 SVG 좌표 연산은 같은 저장소와 엔진을 사용한다.
+const readyImageControls = imageEditor.connect({
+  state, storage: localStorage, pages: pageCommands(state),
+  render, primeCanvasBox, registerEscapeLayer, observeSize: initZoomReadoutLifecycle,
+  undo: () => undo(state), redo: () => redo(state),
+  clipboardKey: () => window.fiveEClipboard?.openKey?.(),
+  toggleClipboard: () => window.fiveEClipboard?.toggle(),
+  selectTool: setActiveTool, clearGuides: () => setSmartGuides([]),
+  isLite: () => document.documentElement.dataset.mode === 'lite',
+  isMac: IS_MAC_ZOOM, blocksCanvasShortcut, showAlert,
+  blocksFullscreen: event => isComposingKey(event) || isEditingTarget(event.target),
+  setLock: (mode, point) => setCanvasLockMode(mode, state, point),
+  zoomPercent: () => zoomPercent(state),
+  zoom(key) {
+    if (key === 'in' || key === 'out') return zoomByStep(state, key === 'in' ? 1 : -1);
+    if (key === 'fit') return fitArtboard(state);
+    if (key === 'default') return fitDefault(state);
+    if (key === 'sel') {
+      const s = state.get(), ids = new Set(s.selectedIds || []);
+      const bounds = ids.size && getContentBounds({ ...s, objects: s.objects.filter(o => ids.has(o.id)) });
+      return bounds ? fitBounds(state, bounds) : fitArtboard(state);
+    }
+    setZoomPercent(state, Number(key));
+  },
 });
-state.subscribe(applyViewBox);
-
-/* ----- viewport: zoom/pan mutate viewBox through the store ----- */
-// onChange is intentionally a no-op: initViewport mutates viewBox via
-// state.update(), which already fires the applyViewBox + render subscribers.
 initViewport(svg, state, () => {});
-
-initZoomReadoutLifecycle({ target: svg, refresh: () => applyViewBox(state.get()) });
 
 /* ----- tools: V/R selection + rectangle drawing (mouse ??store.update) ----- */
 initTools(svg, state);
@@ -378,27 +255,6 @@ initBubbleSection(state);
 initChemGraphSection(state);
 initElectrodeSection(state);
 initPeriodicSection(state);
-
-/* ===== UNDO / REDO TOP-BAR BUTTONS (icon-only; left of 파일) ===== */
-(function initUndoRedoButtons() {
-  const undoBtn = document.getElementById("undo-btn");
-  const redoBtn = document.getElementById("redo-btn");
-  if (!undoBtn || !redoBtn) return;
-  // mousedown 시 기본 포커스 이동(blur)을 막는다 → 텍스트/수식 편집 중 버튼을 눌러도
-  // 편집 중이던 입력이 blur로 커밋된 직후 그 스냅샷을 undo가 되돌려 입력이 증발하는
-  // 문제를 방지(편집기가 포커스를 유지한 채 실행취소가 동작).
-  undoBtn.addEventListener("mousedown", (e) => e.preventDefault());
-  redoBtn.addEventListener("mousedown", (e) => e.preventDefault());
-  undoBtn.addEventListener("click", () => undo(state));
-  redoBtn.addEventListener("click", () => redo(state));
-  // Reflect availability on every state change (history changes via update()).
-  function syncUndoRedo(s) {
-    undoBtn.disabled = (s.undoStack || []).length === 0;
-    redoBtn.disabled = (s.redoStack || []).length === 0;
-  }
-  state.subscribe(syncUndoRedo);
-  syncUndoRedo(state.get());
-})();
 
 /* ----- project I/O: top-bar 저장/불러오기 buttons (editable JSON source) ----- */
 initProjectIO(state, svg);
@@ -641,140 +497,10 @@ initObjectWindow(state);  // 10-24 시안 20: 아래 「오브젝트」 탭 → 
 /* ----- 데이터 표 → 산점도: x·y 표 붙여넣기 → 좌표평면 위 점 + 연결선 ----- */
 initDataPlot();
 
-/* ===== TOOL PANEL: collapsible section toggle (event delegation) ===== */
-(function initToolSections() {
-  const panel = document.getElementById("tool-list");
-  if (!panel) return;
-  const key = "5e.toolSections.v1";
-  let saved = {};
-  try { saved = JSON.parse(localStorage.getItem(key) || "{}"); } catch (_) {}
-  for (const section of panel.querySelectorAll(".tool-section[id]")) {
-    if (typeof saved[section.id] === "boolean") section.classList.toggle("is-collapsed", saved[section.id]);
-  }
-  panel.addEventListener("click", (e) => {
-    const header = e.target.closest(".tool-section-header");
-    if (!header) return;
-    const section = header.closest(".tool-section");
-    section.classList.toggle("is-collapsed");
-    if (!section.id) return;
-    saved[section.id] = section.classList.contains("is-collapsed");
-    try { localStorage.setItem(key, JSON.stringify(saved)); } catch (_) {}
-  });
-})();
-
-/* ===== CANVAS VIEW CONTROLS ===== */
-(function initAutoSnapControl() {
-  const button = document.getElementById('auto-snap-btn');
-  if (!button) return;
-  try { state.update(s => { s.autoSnap = localStorage.getItem('5e.autoSnap') === 'true'; }); } catch (_) {}
-  let last;
-  const sync = () => {
-    const on = state.get().autoSnap !== false;
-    if (on === last) return;
-    last = on;
-    button.setAttribute('aria-pressed', String(on));
-    button.setAttribute('aria-label', `자동 스냅 · ${on ? '켜짐' : '꺼짐'}`);
-    button.title = `자동 정렬 ${on ? '켜짐' : '꺼짐'} · 클릭하여 전환 · Shift를 누르면 수동 스냅`;
-  };
-  button.addEventListener('click', () => {
-    const on = state.get().autoSnap === false;
-    if (!on) setSmartGuides([]);
-    state.update(s => { s.autoSnap = on; });
-    try { localStorage.setItem('5e.autoSnap', String(on)); } catch (_) {}
-  });
-  state.subscribe(sync);
-  sync();
-})();
-
-(function initGridControls() {
-  const gridBtn  = document.getElementById("grid-btn");
-  const detail   = document.getElementById("grid-detail");
-  const slider   = document.getElementById("grid-opacity");
-  const interval = document.getElementById("grid-interval");
-  const centerBtn = document.getElementById("center-view-btn");
-  if (!gridBtn || !slider) return;
-  // 격자 = 토글 버튼: 켰을 때만 진하기/간격 세부 컨트롤 표시
-  const syncGridBtn = (on) => {
-    gridBtn.classList.toggle("is-active", on);
-    gridBtn.setAttribute("aria-pressed", String(on));
-    if (detail) detail.hidden = !on;
-  };
-  gridBtn.addEventListener("click", () => {
-    if (document.documentElement.dataset.mode === "lite") return;
-    const on = !state.get().grid.visible;
-    state.update((s) => { s.grid.visible = on; });
-    syncGridBtn(on);
-  });
-  syncGridBtn(!!state.get().grid.visible);
-  slider.addEventListener("input", () => {
-    state.update((s) => { s.grid.opacity = Number(slider.value); });
-  });
-  if (interval) {
-    interval.addEventListener("input", () => {
-      // 음수/0/빈값이 렌더러로 들어가면 격자 루프가 무한 반복해 탭이 멈춘다 → 하한 1로 클램프.
-      state.update((s) => { s.grid.interval = Math.max(1, Number(interval.value) || 10); });
-    });
-  }
-  if (centerBtn) {
-    const control = centerBtn.closest(".canvas-lock-control");
-    const menu = document.getElementById("canvas-lock-menu");
-    const xInput = document.getElementById("canvas-lock-x");
-    const yInput = document.getElementById("canvas-lock-y");
-    const options = [...menu.querySelectorAll("[data-canvas-lock-mode]")];
-    const labels = {
-      free: "자유 이동",
-      current: "현재 위치 고정",
-      coordinate: "기준 좌표 고정",
-    };
-    let mode = "free";
-    const point = () => ({ x: Number(xInput.value) || 0, y: Number(yInput.value) || 0 });
-    const closeMenu = () => {
-      menu.hidden = true;
-      centerBtn.setAttribute("aria-expanded", "false");
-    };
-    const applyCanvasLock = (next) => {
-      mode = next;
-      setCanvasLockMode(mode, state, point());
-      centerBtn.dataset.mode = mode;
-      centerBtn.classList.toggle("is-active", mode !== "free");
-      centerBtn.setAttribute("aria-pressed", String(mode !== "free"));
-      centerBtn.setAttribute("aria-label", labels[mode]);
-      centerBtn.title = labels[mode];
-      for (const option of options) {
-        option.setAttribute("aria-checked", String(option.dataset.canvasLockMode === mode));
-      }
-      closeMenu();
-    };
-    centerBtn.addEventListener("click", () => {
-      if (document.documentElement.dataset.mode === "lite") return;
-      menu.hidden = !menu.hidden;
-      centerBtn.setAttribute("aria-expanded", String(!menu.hidden));
-    });
-    for (const option of options) {
-      option.addEventListener("click", () => applyCanvasLock(option.dataset.canvasLockMode));
-    }
-    for (const input of [xInput, yInput]) {
-      input.addEventListener("change", () => {
-        if (mode === "coordinate") applyCanvasLock(mode);
-      });
-    }
-    document.addEventListener("pointerdown", (event) => {
-      if (!menu.hidden && !control.contains(event.target)) closeMenu();
-    });
-    // 1.7.3 시안 28: ⌘Space(가운데 고정) 키는 뺐다 — 맥은 Spotlight가 먼저 가져간다. Space 짧게 누르기·단추·⌘K로.
-    // 기본은 「기준 좌표 고정」(도화지가 화면 가운데에 고정) — 10-13에 「자유 이동」으로 바뀌었던 것을 11-04 사용자 요청으로 되돌림.
-    applyCanvasLock("coordinate");
-    // 설치형 시작 창이 끝나 창이 커지면 가운데 기준을 새 창 크기로 다시 잡는다.
-    window.addEventListener("5e:start-screen-done", () => { if (mode !== "free") applyCanvasLock(mode); });
-  }
-  // 눈금자는 항상 켜짐(토글 UI 제거) — 명시적으로 한 번 켜 둔다.
-  setRulerVisible(true);
-})();
-
+// 초기 문서와 도구가 모두 준비된 뒤 좌표 고정과 스냅을 복원한다.
+readyImageControls();
+setRulerVisible(true);
 initLiteShell(state);
-
-/* ----- initial paint ----- */
-applyViewBox(state.get());
 render(state.get());
 
 // 수식 글꼴(Latin Modern)은 웹폰트라, 로딩 전에는 폴백 메트릭으로 글자 폭이 측정된다.

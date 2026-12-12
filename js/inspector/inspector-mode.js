@@ -43,28 +43,6 @@ export function keyLabel(key, { shift = false } = {}) {
   return shift ? (isMac() ? "⇧" + key : "Shift+" + key) : key;
 }
 
-/** 단추에 「아이콘 · 이름 · 키」 구조를 넣는다(자세히 = 이름+키, 아이콘만 = 아이콘). */
-export function decorateKeyButton(btn, { icon = "", iconSvg = "", text, key = "" }) {
-  btn.classList.add("insp-key-btn");
-  btn.textContent = "";
-  const ico = document.createElement("span");
-  ico.className = "insp-btn-ico";
-  ico.setAttribute("aria-hidden", "true");
-  if (iconSvg) ico.innerHTML = iconSvg; else ico.textContent = icon;
-  const label = document.createElement("span");
-  label.className = "insp-btn-text";
-  label.textContent = text;
-  btn.append(ico, label);
-  if (key) {
-    const kbd = document.createElement("kbd");
-    kbd.className = "insp-key";
-    kbd.textContent = key;
-    btn.appendChild(kbd);
-  }
-  btn.title = key ? `${text} · ${key}` : text;
-  btn.setAttribute("aria-label", text);
-}
-
 function readMode() {
   try { const v = previewStorage.getItem(MODE_KEY); return MODES.includes(v) ? v : "detail"; }
   catch (_) { return "detail"; }
@@ -73,7 +51,7 @@ function saveMode(mode) {
   try { previewStorage.setItem(MODE_KEY, mode); } catch (_) { /* 기억 못 해도 화면은 바뀐다 */ }
 }
 
-export function initInspectorMode() {
+export function initInspectorMode(mountMode) {
   const panel = document.getElementById("panel-right");
   if (!panel) return { setTitle() {} };
   let mode = readMode();
@@ -83,19 +61,7 @@ export function initInspectorMode() {
   toggle.className = "insp-mode-toggle";
   toggle.setAttribute("role", "group");
   toggle.setAttribute("aria-label", "속성 칸 보기");
-  const btns = {};
-  for (const [value, glyph, text] of [["detail", "☰", "자세히"], ["icons", "▦", "아이콘"]]) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "insp-mode-btn";
-    b.dataset.inspModeBtn = value;
-    b.title = value === "detail" ? "자세히 — 글자와 단축키" : "아이콘만 — 말풍선에 이름·키";
-    b.innerHTML = `<span aria-hidden="true">${glyph}</span><span class="insp-mode-text">${text}</span>`;
-    b.setAttribute("aria-label", value === "detail" ? "자세히" : "아이콘만");
-    b.addEventListener("click", () => apply(value));
-    btns[value] = b;
-    toggle.appendChild(b);
-  }
+  const draw = mountMode(toggle, value => apply(value));
   // 머리줄이 없는 화면(좁은 서랍·Lite)에서는 속성 칸 맨 위에 둔다.
   const fallbackBar = document.createElement("div");
   fallbackBar.className = "insp-mode-bar";
@@ -157,11 +123,7 @@ export function initInspectorMode() {
   function apply(next, { persist = true } = {}) {
     mode = MODES.includes(next) ? next : "detail";
     panel.dataset.inspMode = mode;
-    for (const [value, b] of Object.entries(btns)) {
-      const on = value === mode;
-      b.classList.toggle("is-on", on);
-      b.setAttribute("aria-pressed", String(on));
-    }
+    draw(mode);
     if (persist) saveMode(mode);
     decorateLabels();
     syncSections();

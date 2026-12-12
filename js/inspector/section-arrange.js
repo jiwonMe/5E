@@ -15,23 +15,9 @@ import { jsonClone } from "../json-clone.js?v=1.7.0-four-session-integration";
 import { getObjectBBox } from "../pick.js?v=1.7.0-four-session-integration";
 import { translateObject } from "../transform.js?v=1.7.0-four-session-integration";
 import { blocksCanvasShortcut } from "../platform.js?v=1.7.0-four-session-integration";
-import { SHAPE_TYPES, LINE_TYPES, makeSection } from "./widgets.js?v=1.7.0-four-session-integration";
+import { SHAPE_TYPES, LINE_TYPES } from "./widgets.js?v=1.7.0-four-session-integration";
 
 let arrangeKeysBound = false;
-const ICON = (body) => `<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">${body}</svg>`;
-export const ALIGN_BUTTONS = [
-  { key: "left", label: "왼쪽 맞춤", icon: ICON('<line x1="3.5" y1="3" x2="3.5" y2="17"/><rect x="6" y="5" width="10" height="3.5" rx=".6"/><rect x="6" y="11.5" width="6" height="3.5" rx=".6"/>') },
-  { key: "hcenter", label: "가로 가운데 맞춤", icon: ICON('<line x1="10" y1="2.5" x2="10" y2="17.5"/><rect x="4" y="5" width="12" height="3.5" rx=".6"/><rect x="6.5" y="11.5" width="7" height="3.5" rx=".6"/>') },
-  { key: "right", label: "오른쪽 맞춤", icon: ICON('<line x1="16.5" y1="3" x2="16.5" y2="17"/><rect x="4" y="5" width="10" height="3.5" rx=".6"/><rect x="8" y="11.5" width="6" height="3.5" rx=".6"/>') },
-  { key: "top", label: "위 맞춤", icon: ICON('<line x1="3" y1="3.5" x2="17" y2="3.5"/><rect x="5" y="6" width="3.5" height="10" rx=".6"/><rect x="11.5" y="6" width="3.5" height="6" rx=".6"/>') },
-  { key: "vcenter", label: "세로 가운데 맞춤", icon: ICON('<line x1="2.5" y1="10" x2="17.5" y2="10"/><rect x="5" y="4" width="3.5" height="12" rx=".6"/><rect x="11.5" y="6.5" width="3.5" height="7" rx=".6"/>') },
-  { key: "bottom", label: "아래 맞춤", icon: ICON('<line x1="3" y1="16.5" x2="17" y2="16.5"/><rect x="5" y="4" width="3.5" height="10" rx=".6"/><rect x="11.5" y="8" width="3.5" height="6" rx=".6"/>') },
-];
-export const DISTRIBUTE_BUTTONS = [
-  { key: "h", label: "가로 간격 같게", icon: ICON('<line x1="2.5" y1="3" x2="2.5" y2="17"/><line x1="17.5" y1="3" x2="17.5" y2="17"/><rect x="8" y="6" width="4" height="8" rx=".6"/>') },
-  { key: "v", label: "세로 간격 같게", icon: ICON('<line x1="3" y1="2.5" x2="17" y2="2.5"/><line x1="3" y1="17.5" x2="17" y2="17.5"/><rect x="6" y="8" width="8" height="4" rx=".6"/>') },
-];
-
 /* ----- 덩어리(unit) 만들기: 묶음은 하나, 나머지는 하나씩 ----- */
 function unitsOf(objs) {
   const map = new Map();
@@ -179,72 +165,7 @@ export function selectionSummary(objs) {
   return { total: objs.length, text: [`${objs.length}개 고름`, ...parts].join(" · ") };
 }
 
-/* 자세히 모드 칸 이름(짧게) — 말풍선에는 ALIGN_BUTTONS의 전체 이름. 2열 격자 순서는
- * 왼쪽 열 = 가로 방향(왼·가운데·오른), 오른쪽 열 = 세로 방향(위·가운데·아래). */
-const SHORT = { left: "왼쪽 맞춤", hcenter: "가로 가운데", right: "오른쪽 맞춤", top: "위 맞춤", vcenter: "세로 가운데", bottom: "아래 맞춤" };
-const DETAIL_ORDER = { left: 1, top: 2, hcenter: 3, vcenter: 4, right: 5, bottom: 6 };
-// 하나만 골랐을 때(종이에 맞춤)는 시안대로 가운데 두 가지만.
-const SINGLE_KEYS = new Set(["hcenter", "vcenter"]);
-// 기본 폭(224px)에서 잘리지 않게 짧게, 전문(「종이 가로 가운데로」)은 말풍선(1.7.3 대조 검수 12-03).
-const SINGLE_TEXT = { hcenter: "가로 가운데", vcenter: "세로 가운데" };
-const SINGLE_FULL = { hcenter: "가로 가운데로", vcenter: "세로 가운데로" };
-
-export function buildArrangeSection(ctx) {
-  const { state } = ctx;
-  const body = document.createElement("div");
-  body.className = "insp-body insp-arrange";
-
-  const count = document.createElement("p");
-  count.className = "insp-arrange-count";
-  count.dataset.arrangeCount = "";
-  body.appendChild(count);
-
-  const bar = document.createElement("div");
-  bar.className = "insp-arrange-bar";
-  bar.setAttribute("role", "group");
-  bar.setAttribute("aria-label", "정렬");
-  const alignBtns = {};
-  const mkBtn = (def, attr, text) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "insp-arrange-btn";
-    btn.dataset[attr] = def.key;
-    btn.innerHTML = def.icon;
-    const label = document.createElement("span");
-    label.className = "insp-arrange-text";
-    label.textContent = text;
-    // 키 글자 자리 — 정렬 키는 아직 정하지 않아 비워 둔다(설계 받으면 채움).
-    const kbd = document.createElement("kbd");
-    kbd.className = "insp-key";
-    kbd.hidden = true;
-    btn.append(label, kbd);
-    btn.title = def.label;
-    btn.setAttribute("aria-label", def.label);
-    return btn;
-  };
-  ALIGN_BUTTONS.forEach((def) => {
-    const btn = mkBtn(def, "align", SHORT[def.key]);
-    btn.style.setProperty("--detail-order", DETAIL_ORDER[def.key]);
-    btn.addEventListener("click", () => run((objs, s2) => alignObjects(objs, def.key, s2.artboard)));
-    alignBtns[def.key] = btn;
-    bar.appendChild(btn);
-  });
-  const spacing = [];
-  DISTRIBUTE_BUTTONS.forEach((def) => {
-    const btn = mkBtn(def, "distribute", def.label);
-    btn.dataset.arrangeSpacing = "";
-    btn.style.setProperty("--detail-order", 7);
-    btn.addEventListener("click", () => run((objs) => distributeObjects(objs, def.key)));
-    spacing.push(btn);
-    bar.appendChild(btn);
-  });
-  body.appendChild(bar);
-
-  const section = makeSection("정렬", body);
-  section.classList.add("insp-section-arrange");
-  section.dataset.inspArrange = "";
-  const summary = section.querySelector("summary");
-
+export function createArrangeController(state) {
   function run(fn) {
     const s = state.get();
     const ids = s.selectedIds || [];
@@ -278,32 +199,7 @@ export function buildArrangeSection(ctx) {
     });
   }
 
-  /** populate()가 부른다. 고른 것이 없으면 숨김. */
-  function syncArrange(selectedObjects) {
-    if (!selectedObjects.length) { section.style.display = "none"; return; }
-    section.style.display = "";
-    const units = selectionUnitCount(selectedObjects);
-    const single = units === 1;
-    summary.textContent = single ? "종이에 맞춤" : "정렬";
-    count.style.display = selectedObjects.length > 1 ? "" : "none";
-    if (selectedObjects.length > 1) {
-      const { total, text } = selectionSummary(selectedObjects);
-      count.innerHTML = "";
-      const b = document.createElement("b");
-      b.textContent = `${total}개`;
-      count.append(b, document.createTextNode(text.slice(String(total).length + 1)));
-    }
-    spacing.forEach((btn) => { btn.style.display = units >= 3 ? "" : "none"; });
-    ALIGN_BUTTONS.forEach((def) => {
-      const btn = alignBtns[def.key];
-      btn.style.display = !single || SINGLE_KEYS.has(def.key) ? "" : "none";
-      const text = single ? SINGLE_TEXT[def.key] || SHORT[def.key] : SHORT[def.key];
-      btn.querySelector(".insp-arrange-text").textContent = text;
-      const label = single ? `종이 ${SINGLE_FULL[def.key] || text}` : def.label;
-      btn.title = label;
-      btn.setAttribute("aria-label", label);
-    });
-  }
-
-  return { secArrange: section, syncArrange };
+  return (key, spacing) => run((objects, s) => spacing
+    ? distributeObjects(objects, key)
+    : alignObjects(objects, key, s.artboard));
 }

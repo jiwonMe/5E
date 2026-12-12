@@ -1,27 +1,29 @@
-/* ===== INSPECTOR (right panel — shows/edits selected object properties) =====
- * js/inspector.js was split into per-section modules under js/inspector/
- * (v0.42.0). This file is the orchestrator: it creates the shared context,
- * calls each section builder, destructures every handle back into a local
- * const with its ORIGINAL identifier name, mounts the sections in the
- * original DOM order, and keeps setStyleControlsDisabled() + populate() as
- * verbatim original code. */
-
+/* 그림 편집기 구독과 도형별 수치 편집기 연결.
+ * 속성 칸의 구조·선택 상태·공통 명령은 src/image/inspector가 담당한다. */
+import { mountImageInspector } from "./generated/editors.js?v=1.7.0-four-session-integration";
+import { jsonClone } from "./json-clone.js?v=1.7.0-four-session-integration";
+import { formatKey } from "./shortcut-catalog.js?v=1.7.0-four-session-integration";
+import { IS_MAC } from "./platform.js?v=1.7.0-four-session-integration";
+import { pushArtboardHistoryBarrier } from "./artboard-history-barrier.js?v=1.7.0-four-session-integration";
+import { startImageCompare } from "./image-compare.js?v=1.7.0-four-session-integration";
+import { startSmartCutoutForImage } from "./image-cutout.js?v=1.7.0-four-session-integration";
 import { groupGeometry } from "./transform.js?v=1.7.0-four-session-integration";
-import { DEFAULT_TEXT_FONT, DEFAULT_TEXT_SIZE_MM, mmToPt } from "./state.js?v=1.7.0-four-session-integration";
+import { openLabelerTextEditor, startEditingTextObject } from "./tools.js?v=1.7.0-four-session-integration";
+import {
+  DEFAULT_TEXT_FONT, DEFAULT_TEXT_SIZE_MM, mmToPt, ptToMm, MIN_TEXT_PT,
+  TEXT_FONTS, normalizeTextRunStyle, LETTER_SPACING_MIN, LETTER_SPACING_MAX,
+  WIDTH_SCALE_MIN, WIDTH_SCALE_MAX,
+} from "./state.js?v=1.7.0-four-session-integration";
 import { resolveObjectStyle } from "./style-mode.js?v=1.7.0-four-session-integration";
 import {
-  SHAPE_TYPES, LINE_TYPES, CIRCUIT_HEIGHT_ELEMENTS, supportsDash, isColorDragging,
+  SHAPE_TYPES, LINE_TYPES, CIRCUIT_HEIGHT_ELEMENTS, supportsDash, isColorDragging, installInspectorWidgets,
+  GRAY_LEVELS, levelToHex, DASH_PRESETS,
 } from "./inspector/widgets.js?v=1.7.0-four-session-integration";
 import { nodeDiameterFromBox } from "./tools/node-placement.js?v=1.7.0-four-session-integration";
 import { setLeftWidthCap } from "./shell-left-width.js?v=1.7.0-four-session-integration";
 import { createInspectorContext } from "./inspector/context.js?v=1.7.0-four-session-integration";
 import { buildLineSection } from "./inspector/section-line.js?v=1.7.0-four-session-integration";
-import { buildGroupSection } from "./inspector/section-group.js?v=1.7.0-four-session-integration";
-import { buildTextSection } from "./inspector/section-text.js?v=1.7.0-four-session-integration";
-import { buildFillSection } from "./inspector/section-fill.js?v=1.7.0-four-session-integration";
 import { buildGeometrySection } from "./inspector/section-geometry.js?v=1.7.0-four-session-integration";
-import { buildProtectSection } from "./inspector/section-protect.js?v=1.7.0-four-session-integration";
-import { buildImageSection } from "./inspector/section-image.js?v=1.7.0-four-session-integration";
 import { buildPendulumSection } from "./inspector/section-pendulum.js?v=1.7.0-four-session-integration";
 import { buildSpringSection } from "./inspector/section-spring.js?v=1.7.0-four-session-integration";
 import { buildApparatusSection } from "./inspector/section-apparatus.js?v=1.7.0-four-session-integration";
@@ -31,12 +33,9 @@ import { buildOpticalBenchSection } from "./inspector/section-optical-bench.js?v
 import { buildChargeFieldSection, buildFieldLinesSection, buildStandingWaveSection } from "./inspector/section-field.js?v=1.7.0-four-session-integration";
 import { buildCoordplaneSection } from "./inspector/section-coordplane.js?v=1.7.0-four-session-integration";
 import { buildFuncgraphSection } from "./inspector/section-funcgraph.js?v=1.7.0-four-session-integration";
-import { buildArtboardSection } from "./inspector/section-artboard.js?v=1.7.0-four-session-integration";
-import { buildLayersSection } from "./inspector/section-layers.js?v=1.7.0-four-session-integration";
-import { buildGlobalImageSection } from "./inspector/section-global-image.js?v=1.7.0-four-session-integration";
-import { buildArrangeSection } from "./inspector/section-arrange.js?v=1.7.0-four-session-integration";
+import { createArrangeController, selectionSummary, selectionUnitCount } from "./inspector/section-arrange.js?v=1.7.0-four-session-integration";
 import { initInspectorMode, headTitle } from "./inspector/inspector-mode.js?v=1.7.0-four-session-integration";
-import { buildMultiFontSection, multiApplies, sameValue, MIXED, MIXED_MARK } from "./inspector/section-multi.js?v=1.7.0-four-session-integration";
+import { multiApplies, sameValue, MIXED, MIXED_MARK } from "./inspector/section-multi.js?v=1.7.0-four-session-integration";
 
 // 속성 패널(오른쪽 칸) 폭 한계(시안 29): 가장 좁게 212(머리줄 오른쪽 조작 묶음의 실제 폭), 가장 넓게 480.
 // 위 막대 가운데 칸은 단추를 다 접어도 380px은 있어야 겹치지 않는다(1024 창 + 왼쪽 320 → 오른쪽은 324까지).
@@ -44,16 +43,33 @@ const RIGHT_PANEL_MIN = 212, RIGHT_PANEL_MAX = 480, CENTER_MIN_WIDTH = 380;
 
 /* ===== PUBLIC ===== */
 export function initInspector(state) {
-  const ctx = createInspectorContext(state);
-  if (!ctx) return;
-  const { emptyEl, contentEl, root, setButtonDisabled } = ctx;
-
-  // Click-to-select-all: focusing any number input selects its value so a typed
-  // digit replaces the old value instead of inserting into it.
-  contentEl.addEventListener("focusin", (e) => {
-    const t = e.target;
-    if (t && t.tagName === "INPUT" && t.type === "number") t.select();
-  });
+  const host = document.getElementById("inspector");
+  if (!host) return;
+  const inspector = mountImageInspector(host, {
+    state,
+    cloneObjects: jsonClone,
+    style: {
+      fonts: TEXT_FONTS,
+      defaultFont: DEFAULT_TEXT_FONT,
+      defaultSize: DEFAULT_TEXT_SIZE_MM,
+      minSize: MIN_TEXT_PT,
+      letterSpacing: [LETTER_SPACING_MIN, LETTER_SPACING_MAX],
+      widthScale: [Math.round(WIDTH_SCALE_MIN * 100), Math.round(WIDTH_SCALE_MAX * 100)],
+      colors: [...GRAY_LEVELS].reverse().map(level => ({ level, hex: levelToHex(level) })),
+      mmToPt, ptToMm, resolve: resolveObjectStyle, applies: multiApplies, runStyle: normalizeTextRunStyle,
+      editLabel: (id, leader) => (leader ? openLabelerTextEditor : startEditingTextObject)(id, null, { detailed: true }),
+    },
+    newGroupId: () => Date.now().toString(),
+    pushBoardHistory: pushArtboardHistoryBarrier,
+    compare: image => startImageCompare(state, image),
+    cutout: startSmartCutoutForImage,
+    keys: { group: formatKey("Mod+G"), ungroup: formatKey("Mod+Shift+G"), undo: IS_MAC ? "⌘Z" : "Ctrl+Z" },
+    describe: objects => ({ ...selectionSummary(objects), units: selectionUnitCount(objects) }),
+    arrange: createArrangeController(state),
+  }, DASH_PRESETS);
+  installInspectorWidgets(inspector);
+  const ctx = createInspectorContext(state, inspector.rows);
+  const { setButtonDisabled } = ctx;
 
   // Wire left-edge resize handle
   const resizeHandle = document.getElementById("inspector-resize");
@@ -88,16 +104,14 @@ export function initInspector(state) {
     });
   }
 
-  /* ---- Section builders (js/inspector/section-*.js). Every handle is
-   * destructured into a local const with its ORIGINAL identifier name so
-   * setStyleControlsDisabled() and populate() below stay verbatim. ---- */
+  // 각 수치 편집기의 입력·선택 유지와 캔버스 반영을 연결한다.
   const {
     sec1, strokeCP, widthRange, widthNum,
-    arrowRow, arrowBtn, ARROW_ICONS, MIDDLE_LEFT_ICON, lengthIcon, ARROW_CYCLE, ARROW_LABELS,
+    arrowRow, arrowBtn,
     lineModeRow, lineModeBtnEls,
     dimensionLabelRow, dimensionLabelInp, dimensionLabelTypeRow, dimensionLabelSizeRow,
     waveLengthRow, waveAmpRow, waveTailRow,
-    lineLabelRow, lineLabelInp, leaderLabelRow, leaderLabelBtn, lineLabelTypeRow, lineLabelShowRow, lineLabelShowCb,
+    lineLabelRow, lineLabelInp, lineLabelTypeRow, lineLabelShowRow, lineLabelShowCb,
     syncLabelerTargetControls,
     lineLabelFlipRow, lineLabelSizeRow,
     dashRow, _dashBtnEls, partialDashBtn, dashSliders, dashLenSlider, dashGapSlider,
@@ -106,12 +120,9 @@ export function initInspector(state) {
     frontRow, frontSel, frontGapRow, frontGapInp, inlineRow, inlineInp, inlinePosRow, inlinePosRange,
     scatterRow, scatterCb,
     angleRow, angleInp, syncDashControls,
-  } = buildLineSection(ctx);
-  const { groupDiv, groupBtnDiv } = buildGroupSection(ctx);
-  const { secText, fontFamSel, fontSizeNum, textEditRow, textEditBtn, boldCb, italicCb, haloCb, vertCb, lsRange, lsNum, wsRange, wsNum } = buildTextSection(ctx);
-  const { sec2, fnCb, fillCP, syncFillStyle, _fillStyleBtnEls } = buildFillSection(ctx);
+  } = buildLineSection({ ...ctx, linePreviews: inspector.linePreviews, lineLayout: inspector.lineLayout });
   const {
-    sec3, xF, yF, wF, hF, rotF, xyPair, whPair, lockAspectRow, lockAspectCb, trimRow,
+    xF, yF, wF, hF, rotF, xyPair, whPair, lockAspectRow, lockAspectCb, trimRow,
     radF, saF, swF, arcPair,
     labelRow, labelInp, objectLabelTypeRow, arcLabelEditRow, arcLabelEditBtn,
     showLabelRow, showLabelCb, labelPosRow, labelPosSel, nodeSizeRow, nodeSizeInp,
@@ -125,70 +136,21 @@ export function initInspector(state) {
     raSizeF, raAngleF, raDirRow, raDirSel,
     appLengthF, appAngleF, appThicknessF, appNeedleF,
     pulleyVariantRow, pulleyVariantSel, clampFlipRow, clampFlipCb, scaleTextRow, scaleTextInp,
-  } = buildGeometrySection(ctx);
-  const { sec4, sec4Body, lockCb, lockRow, positionLockCb, lockAllRow } = buildProtectSection(ctx);
-  const {
-    imageSection, imgOpacityRow, imgOpacityRange, imgOpacityOut,
-    imgAspectRow, imgAspectCb, imgLockRow, imgLockCb, imgExportNote,
-    imgCutoutBlock, imgClearCutBtn, imgRemoveBtn,
-  } = buildImageSection(ctx);
-  const { secPend, pendCenterCb, pendSymCb, pendLenCb, pendLabelRow, pendLabelInp,
+  } = buildGeometrySection({ ...ctx, geometry: inspector.geometry });
+  const { pendCenterCb, pendSymCb, pendLenCb, pendLabelRow, pendLabelInp,
           pendBobRow, pendBobInp } = buildPendulumSection(ctx);
-  const { secSpring, syncSpring } = buildSpringSection(ctx);
-  const { secApparatus, syncApparatus } = buildApparatusSection(ctx);
-  const { secLabApparatus, syncLabApparatus } = buildLabApparatusSection(ctx);
-  const { secOpticalBench, syncOpticalBench } = buildOpticalBenchSection(ctx);
-  const { secChargeField, syncChargeField } = buildChargeFieldSection(ctx);
-  const { secFieldLines, syncFieldLines } = buildFieldLinesSection(ctx);
-  const { secStandingWave, syncStandingWave } = buildStandingWaveSection(ctx);
-  const { secCoord, syncCoordplane } = buildCoordplaneSection(ctx);
-  const { secFunc, syncFuncgraph } = buildFuncgraphSection(ctx);
-  const { abSection, refreshArtboard } = buildArtboardSection(ctx);
-  const { layerDetails, renderLayerPanel } = buildLayersSection(ctx);
-  const { bgSection, renderBgSection } = buildGlobalImageSection(ctx);
-  const { secArrange, syncArrange } = buildArrangeSection(ctx);
-  const { secMultiFont, syncMultiFont } = buildMultiFontSection(ctx);
+  const { syncSpring } = buildSpringSection(ctx);
+  const { syncApparatus } = buildApparatusSection({ ...ctx, bindFields: inspector.bindFields });
+  const { syncLabApparatus } = buildLabApparatusSection(ctx);
+  const { syncOpticalBench } = buildOpticalBenchSection(ctx);
+  const { syncChargeField } = buildChargeFieldSection(ctx);
+  const { syncFieldLines } = buildFieldLinesSection(ctx);
+  const { syncStandingWave } = buildStandingWaveSection(ctx);
+  const { syncCoordplane } = buildCoordplaneSection(ctx);
+  const { syncFuncgraph } = buildFuncgraphSection(ctx);
+  const inspectorMode = initInspectorMode(inspector.mountMode);
 
-  /* ---- Mount (replicates the original inline mounting: appendChild order
-   * groupDiv → groupBtnDiv → sec1 → secText → sec2 → sec3 → sec4, then
-   * imageSection inserted before sec3, then secPend; abSection + layerDetails
-   * appended to the inspector root and bgSection pinned at its top). ---- */
-  contentEl.appendChild(groupDiv);
-  contentEl.appendChild(groupBtnDiv);
-  contentEl.appendChild(sec1);
-  contentEl.appendChild(secText);
-  contentEl.appendChild(sec2);
-  contentEl.appendChild(secMultiFont); // 여러 개 골랐을 때 글꼴(글꼴·크기)
-  contentEl.appendChild(sec3);
-  contentEl.appendChild(sec4);
-  contentEl.insertBefore(imageSection, sec3);
-  contentEl.appendChild(secPend);
-  contentEl.appendChild(secSpring);
-  contentEl.appendChild(secApparatus);
-  contentEl.appendChild(secOpticalBench);
-  contentEl.appendChild(secLabApparatus);
-  contentEl.appendChild(secChargeField);
-  contentEl.appendChild(secFieldLines);
-  contentEl.appendChild(secStandingWave);
-  contentEl.appendChild(secCoord);
-  contentEl.appendChild(secFunc);
-  const labelReviewNotice = document.createElement('p');
-  labelReviewNotice.dataset.aiLabelReviewDraftNotice = '';
-  labelReviewNotice.textContent = '검토용 결과 · 자동 검수 미통과. 라벨을 클릭해 수정하고 위치와 연결 대상을 확인하세요.';
-  labelReviewNotice.style.cssText = 'font-size:12px;line-height:1.5;color:var(--text-secondary);padding:8px;border:1px solid var(--border);border-radius:6px;';
-  labelReviewNotice.hidden = true;
-  contentEl.prepend(labelReviewNotice);
-  if (root) root.appendChild(abSection);
-  if (root) root.appendChild(layerDetails);
-  if (root) root.insertBefore(bgSection, root.firstChild);
-  // 정렬(맞춤·간격)은 머리줄 바로 아래 — 「이미지 관리」보다 위(1.7.3 대조 검수, 승인 시안 속성칸두모드).
-  if (root) root.insertBefore(secArrange, root.firstChild);
-  else contentEl.prepend(secArrange);
-  // 묶기 단추는 여러 개 골랐을 때만 보이므로 「오브젝트 보호」 칸 안(잠그기·풀기 아래)에 둔다(시안 속성칸두모드).
-  sec4Body.appendChild(groupBtnDiv);
-  const inspectorMode = initInspectorMode();
-
-  function setStyleControlsDisabled(disabled, fillNone = false, locked = false) {
+  function setStyleControlsDisabled(disabled, locked = false) {
     strokeCP.setDisabled(disabled);
     widthRange.disabled = disabled;
     widthNum.disabled = disabled;
@@ -198,7 +160,6 @@ export function initInspector(state) {
       flipBtn,
       ...Object.values(lineModeBtnEls),
       ..._dashBtnEls,
-      ...Object.values(_fillStyleBtnEls),
     ].forEach((btn) => setButtonDisabled(btn, disabled));
     dashLenSlider.range.disabled = disabled;
     dashLenSlider.num.disabled = disabled;
@@ -206,18 +167,6 @@ export function initInspector(state) {
     dashGapSlider.num.disabled = disabled;
     ratioRange.disabled = disabled;
     ratioNum.disabled = disabled;
-    fillCP.setDisabled(disabled || fillNone);
-    fnCb.disabled = disabled;
-    fontFamSel.disabled = disabled;
-    fontSizeNum.disabled = disabled;
-    boldCb.disabled = disabled;
-    italicCb.disabled = disabled;
-    haloCb.disabled = disabled;
-    vertCb.disabled = disabled;
-    lsRange.disabled = disabled;
-    lsNum.disabled = disabled;
-    wsRange.disabled = disabled;
-    wsNum.disabled = disabled;
     centerLineSel.disabled = disabled || locked;
   }
 
@@ -244,83 +193,21 @@ export function initInspector(state) {
   function populate(s, change) {
     if (change === "native-text-input" && s.draftText?.nativeEditor) return;
     restoreSec1Extras();
-    renderBgSection(s);
-    renderLayerPanel(s);
+    const { selected: selectedObjects, grouped, allInGroup } = inspector.draw(s);
     const ids = s.selectedIds || [];
-    syncLabelerTargetControls(ids.length === 1 ? s.objects.find(o => o.id === ids[0]) : null);
-    const selectedObjects = ids.map((id) => s.objects.find((o) => o.id === id)).filter(Boolean);
-    sec3.classList.toggle("insp-is-group", selectedObjects.length > 1 && !!selectedObjects[0].groupId
-      && selectedObjects.every(o => o.groupId === selectedObjects[0].groupId));
-    labelReviewNotice.hidden = !selectedObjects.some(object => object.aiReviewDraft === true
-      || s.objects.some(parent => parent.id === object.aiParentImageId && parent.aiReviewDraft === true));
+    const firstObj = selectedObjects[0];
+    syncLabelerTargetControls(ids.length === 1 ? firstObj : null);
     const liteObject = selectedObjects.length === 1 ? selectedObjects[0] : null;
     document.documentElement.dataset.liteInspector = liteObject
       ? (["line", "polyline", "labeler"].includes(liteObject.type) ? "line"
         : liteObject.type === "text" ? "text"
         : liteObject.type === "apparatus" && liteObject.kind === "optical_bench" ? "optical-bench" : isLabApparatus(liteObject) ? "lab-apparatus" : "none")
       : "empty";
-    syncArrange(s.imageEditSession || s.targetedId ? [] : selectedObjects);
-    syncMultiFont([]); // 묶지 않은 여러 개 선택에서만 아래에서 다시 보인다
-    inspectorMode.setTitle(s.imageEditSession ? "이미지 편집" : headTitle(selectedObjects, {
-      grouped: selectedObjects.length > 1 && !!selectedObjects[0].groupId
-        && selectedObjects.every((o) => o.groupId === selectedObjects[0].groupId),
-    }));
-    lockRow.style.display = "";
-    lockAllRow.style.display = "none";
-    lockCb.indeterminate = false;
-    positionLockCb.indeterminate = false;
-    fnCb.indeterminate = false;
+    inspectorMode.setTitle(s.imageEditSession ? "이미지 편집" : headTitle(selectedObjects, { grouped }));
 
-    if (s.imageEditSession) {
-      emptyEl.style.display = "none";
-      contentEl.style.display = "";
-      abSection.style.display = "none";
-      groupDiv.style.display = "none";
-      sec1.style.display = "none";
-      sec2.style.display = "none";
-      sec3.style.display = "none";
-      sec4.style.display = "none";
-      secText.style.display = "none";
-      imageSection.style.display = "none";
-      imageSection.open = true;
-      imgOpacityRow.style.display = "none";
-      imgAspectRow.style.display = "";
-      imgAspectCb.checked = s.imageEditSession.aspectLocked !== false;
-      imgLockRow.style.display = "none";
-      imgExportNote.style.display = "none";
-      imgCutoutBlock.style.display = "";
-      imgClearCutBtn.style.display = (s.imageEditSession.cutouts || []).length ? "" : "none";
-      queueMicrotask(() => { imgRemoveBtn.textContent = "이미지 삭제"; });
-      imgRemoveBtn.textContent = "이미지 편집 취소";
-      return;
-    }
+    // 임시 이미지는 캔버스에서만 편집한다. 삽입된 이미지는 상단 이미지 관리 칸을 쓴다.
+    if (s.imageEditSession || ids.length === 0) return;
 
-    if (ids.length === 0) {
-      emptyEl.style.display = "";
-      contentEl.style.display = "none";
-      abSection.style.display = "";   // 아트보드 section lives in the empty state
-      refreshArtboard(s);
-      return;
-    }
-
-    emptyEl.style.display = "none";
-    contentEl.style.display = "";
-    abSection.style.display = "none"; // hidden whenever something is selected
-    groupBtnDiv.style.display = "none"; // shown only for an ungrouped multi-selection
-    secText.style.display = "none"; // shown only for a single text object (set below)
-    textEditRow.style.display = "none";
-    leaderLabelRow.style.display = "none";
-    imageSection.style.display = "none";
-    secPend.style.display = "none"; // shown only for a single pendulum (set below)
-    secSpring.style.display = "none"; // 용수철 하나를 골랐을 때만
-    secApparatus.style.display = "none"; // 기구 하나를 골랐을 때만(갈래에 옵션이 있는 것만)
-    secOpticalBench.style.display = "none";
-    secLabApparatus.style.display = "none";
-    secChargeField.style.display = "none";   // 전기력선 하나를 골랐을 때만
-    secFieldLines.style.display = "none";    // 자기력선 하나를 골랐을 때만
-    secStandingWave.style.display = "none";  // 정상파 하나를 골랐을 때만
-    secCoord.style.display = "none"; // shown only for a single coordplane (set below)
-    secFunc.style.display = "none"; // shown only for a single funcgraph (set below)
     // Group-3 upright-label rows: shown only for a single rect/ellipse (box) or
     // line (set in the single-selection branch); hidden in every other case.
     boxLabel.setVisible(false);
@@ -340,11 +227,6 @@ export function initInspector(state) {
 
     // Targeted state: only show ungroup button, hide everything else
     if (s.targetedId) {
-      groupDiv.style.display = "";
-      sec1.style.display = "none";
-      sec2.style.display = "none";
-      sec3.style.display = "none";
-      sec4.style.display = "none";
       arrowRow.style.display = "none";
       dashRow.style.display = "none";
       dashSliders.style.display = "none";
@@ -356,26 +238,8 @@ export function initInspector(state) {
       return;
     }
 
-    // Whether every selected object is a line-family type (line/polyline/curve).
-    const allLineFamily = ids.length > 0 && ids.every((id) => {
-      const o = s.objects.find((o) => o.id === id);
-      return o && LINE_TYPES.includes(o.type);
-    });
-
-    // Determine if all selected objects share the same groupId
-    const firstObj = s.objects.find((o) => o.id === ids[0]);
-    const allInGroup = !!(firstObj?.groupId) && ids.every(id => {
-      const o = s.objects.find((o) => o.id === id);
-      return o && o.groupId === firstObj.groupId;
-    });
-
-    // Group selected: show stroke/fill + ungroup button, hide 크기·위치 and 보호
+    // 묶음은 선택을 둘러싼 하나의 상자로 좌표·크기·회전을 계산한다.
     if (allInGroup) {
-      groupDiv.style.display = "";
-      sec1.style.display = "";
-      sec2.style.display = allLineFamily ? "none" : ""; // no fill for line family
-      sec3.style.display = ""; // group: show combined bbox center + shared rotation
-      sec4.style.display = "none";
       arrowRow.style.display = "none";
       dashRow.style.display = "none";
       dashSliders.style.display = "none";
@@ -429,11 +293,7 @@ export function initInspector(state) {
       widthRange.value = _sw;
       widthNum.value =_sw.toFixed(1);
 
-      const _fn = !!(firstStyleObj.fillNone);
-      fnCb.checked = _fn;
-      fillCP.setValue(firstStyleObj.fillLevel ?? 255);
-      syncFillStyle(firstStyleObj);
-      setStyleControlsDisabled(groupStyleDisabled, _fn, groupHasLocked);
+      setStyleControlsDisabled(groupStyleDisabled, groupHasLocked);
 
       // Section 3 — combined bbox center (X/Y), combined size (W/H), shared rotation.
       const geometry = groupGeometry(selectedObjects, document.getElementById('canvas'));
@@ -447,15 +307,7 @@ export function initInspector(state) {
       return;
     }
 
-    groupDiv.style.display = "none";
-
     if (ids.length > 1) {
-      // Multi-selection (no shared group): stroke/fill sections + 묶기 button
-      groupBtnDiv.style.display = ""; // ids>1 && !allInGroup (allInGroup returned above)
-      sec1.style.display = "";
-      sec2.style.display = allLineFamily ? "none" : ""; // no fill for line family
-      sec3.style.display = "none";
-      sec4.style.display = ""; // 여러 개도 한꺼번에 잠그기·풀기
       arrowRow.style.display = "none";
       dashRow.style.display = "none";
       dashSliders.style.display = "none";
@@ -465,16 +317,6 @@ export function initInspector(state) {
       radiusRow.style.display = "none";
       angleRow.style.display = "none";
       hideSec1Extras();
-      syncMultiFont(selectedObjects);
-
-      // 보호: 여러 개면 「모두 잠그기 · 풀기」 단추(시안 속성칸두모드). 위치 고정은 섞이면 반쯤 표시.
-      const lockAll = sameValue(selectedObjects, (o) => !!o.locked);
-      lockRow.style.display = "none";
-      lockAllRow.style.display = "";
-      const posAll = sameValue(selectedObjects, (o) => !!o.positionLocked);
-      positionLockCb.checked = posAll === true;
-      positionLockCb.indeterminate = posAll === MIXED;
-      positionLockCb.disabled = lockAll === true;
 
       if (isColorDragging()) return;
 
@@ -485,8 +327,6 @@ export function initInspector(state) {
       const multiStyleDisabled = false; // style mode removed — never disabled by mode
       const styled = selectedObjects.map((o) => resolveObjectStyle(o));
       const strokeObjs = styled.filter((o) => multiApplies({ ...o, locked: false }, "stroke", ids));
-      const fillObjs = styled.filter((o) => multiApplies({ ...o, locked: false }, "fill", ids));
-      const firstStyleObj = fillObjs[0] || strokeObjs[0] || resolveObjectStyle(firstObj);
       const strokeLv = sameValue(strokeObjs, (o) => o.strokeLevel ?? 0);
       if (strokeLv === MIXED) strokeCP.setMixed(); else strokeCP.setValue(strokeLv);
       const sw = sameValue(strokeObjs, (o) => o.strokeWidth ?? 0.2);
@@ -499,72 +339,22 @@ export function initInspector(state) {
         widthNum.value = sw.toFixed(1);
       }
 
-      const fnAll = sameValue(fillObjs, (o) => !!o.fillNone);
-      const fn = fnAll === true;
-      fnCb.checked = fn;
-      fnCb.indeterminate = fnAll === MIXED;
-      const fillLv = sameValue(fillObjs, (o) => o.fillLevel ?? 255);
-      if (fillLv === MIXED) fillCP.setMixed(); else fillCP.setValue(fillLv);
-      syncFillStyle(firstStyleObj);
-      setStyleControlsDisabled(multiStyleDisabled, fn, false);
+      setStyleControlsDisabled(multiStyleDisabled);
       return;
     }
 
     // Single selection: full controls
-    const obj = s.objects.find((o) => o.id === ids[0]);
-    if (!obj) {
-      emptyEl.style.display = "";
-      contentEl.style.display = "none";
-      return;
-    }
+    const obj = firstObj;
+    if (!obj) return;
 
     if (isColorDragging()) return; // skip during color picker drag to avoid handle jump
 
     const styleObj = resolveObjectStyle(obj);
     const styleDisabled = false; // style mode removed — never disabled by mode
-    // Formula shares the text font controls (family + size apply to its glyphs).
-    const isText = obj.type === "text" || obj.type === "formula";
-    // Images have neither stroke/fill nor a 글꼴 section; they get their own 이미지
-    // section (opacity/비율 고정/잠금/제거) instead.
     const isImage = obj.type === "image";
-    // Text/image have no stroke/fill controls; text gets 글꼴.
-    sec1.style.display = (isText || isImage) ? "none" : "";
-    secText.style.display = isText ? "" : "none";
-    // 이미지 조작은 상단 '이미지 관리'(global) 패널로 일원화(요구) — 일반 선택에서는 이 별도
-    // '이미지' 섹션을 숨긴다. 오려내기 등 편집 세션 UI는 위쪽 imageEditSession 분기에서만
-    // 이 섹션을 쓰므로 그대로 둔다(여긴 일반 선택 분기라 영향 없음).
-    imageSection.style.display = "none";
-    if (isText) {
-      textEditRow.style.display = "";
-      fontFamSel.value = styleObj.fontFamily || DEFAULT_TEXT_FONT;
-      boldCb.checked = (styleObj.fontWeight || "normal") === "bold";
-      italicCb.checked = styleObj.italic === true;
-      haloCb.checked = styleObj.halo !== false;   // 부재 = 켜짐
-      // 세로쓰기는 text 전용(수식은 세로로 쌓을 물건이 아니다) — 부재 = 가로쓰기.
-      // 잠금에 따른 disabled 는 setStyleControlsDisabled()가 따로 걸어 준다.
-      vertCb.checked = styleObj.textOrient === "vertical";
-      vertCb.disabled = styleObj.type !== "text";
-      if (document.activeElement !== fontSizeNum) {
-        // Stored fontSize is world-unit mm; the field shows points.
-        fontSizeNum.value = Math.round(mmToPt(styleObj.fontSize ?? 0) * 10) / 10;
-      }
-      // 자간(em). 편집 중인 칸은 건드리지 않는다 — 타이핑 도중 값이 튀지 않게.
-      const lsVal = Number.isFinite(Number(styleObj.letterSpacing)) ? Number(styleObj.letterSpacing) : 0;
-      if (document.activeElement !== lsRange) lsRange.value = String(lsVal);
-      if (document.activeElement !== lsNum) lsNum.value = String(lsVal);
-      // 장평: 저장은 배율, 표시는 %
-      const wsPct = Math.round((Number.isFinite(Number(obj.widthScale)) && Number(obj.widthScale) > 0
-        ? Number(obj.widthScale) : 1) * 100);
-      if (document.activeElement !== wsRange) wsRange.value = String(wsPct);
-      if (document.activeElement !== wsNum) wsNum.value = String(wsPct);
-    }
     const isLineFamily = LINE_TYPES.includes(obj.type);
 
-    // 채우기 섹션 표시 규칙: rect/ellipse/triangle + 닫힌 polyline + 닫힌 curve만 노출.
-    const isClosedPoly  = obj.type === "polyline" && obj.closed === true;
-    const isClosedCurve = obj.type === "curve"    && obj.closed === true;
-    const showFill = SHAPE_TYPES.includes(obj.type) || isClosedPoly || isClosedCurve;
-    sec2.style.display = showFill ? "" : "none";
+    const isClosedPoly = obj.type === "polyline" && obj.closed === true;
 
     // 닫기 토글: polyline 또는 curve 선택 시 노출(열림/닫힘 모두).
     const isPolyline = obj.type === "polyline";
@@ -620,12 +410,6 @@ export function initInspector(state) {
       btn.style.background = active ? "#4a9eff" : "#1e1f22";
       btn.style.borderColor = active ? "#4a9eff" : "#3a3c41";
     });
-    const arrowIcon = ({ right: ARROW_ICONS.end, left: ARROW_ICONS.start, both: ARROW_ICONS.both })[obj.arrowVariant]
-      || ({ end: ARROW_ICONS.end, start: ARROW_ICONS.start, both: ARROW_ICONS.both })[obj.arrowHead]
-      || ARROW_ICONS.end;
-    lineModeBtnEls.arrow.innerHTML = `<svg width="40" height="24" viewBox="0 0 40 24">${arrowIcon}</svg>`;
-    lineModeBtnEls.middleArrow.innerHTML = `<svg width="40" height="24" viewBox="0 0 40 24">${obj.arrowVariant === "left" ? MIDDLE_LEFT_ICON : ARROW_ICONS.center}</svg>`;
-    lineModeBtnEls.lengthArrow.innerHTML = `<svg width="40" height="24" viewBox="0 0 40 24">${lengthIcon(obj.dimensionVariant || "basic")}</svg>`;
     // 물결 화살표 전용 칸(파장·진폭)
     const showWavy = isStraightLine && lineMode === "wavyArrow";
     waveLengthRow.row.style.display = showWavy ? "" : "none";
@@ -674,14 +458,6 @@ export function initInspector(state) {
     const showArrow = (obj.type === "polyline" && !isClosedPoly)
       || (document.documentElement.dataset.mode === "lite" && obj.type === "line");
     arrowRow.style.display = showArrow ? "" : "none";
-    if (showArrow) {
-      const ah = obj.arrowHead ?? "none";
-      const displayArrow = ARROW_CYCLE.includes(ah) ? ah : "none";
-      arrowBtn.title = ARROW_LABELS[displayArrow];
-      arrowBtn.setAttribute("aria-label", `화살표 방향: ${ARROW_LABELS[displayArrow]}`);
-      arrowBtn.innerHTML = `<svg width="40" height="24" viewBox="0 0 40 24">${ARROW_ICONS[displayArrow]}</svg>`;
-    }
-    leaderLabelRow.style.display = obj.type === "labeler" ? "" : "none";
 
     // Dash presets + sliders: lines and size-based shape outlines.
     const canDash = supportsDash(obj) || obj.type === "labeler";
@@ -700,12 +476,6 @@ export function initInspector(state) {
     // 입력 중인 필드를 populate()가 덮어쓰면 타이핑 값이 꼬인다 → 다른 숫자 입력과
     // 동일하게 활성 요소일 때는 값 재작성을 건너뛴다.
     if (document.activeElement !== widthNum) widthNum.value = sw.toFixed(1);
-
-    // Section 2
-    const fn = !!(styleObj.fillNone);
-    fnCb.checked = fn;
-    fillCP.setValue(styleObj.fillLevel ?? 255);
-    syncFillStyle(styleObj);
 
     // Section 3 — shape types + axes (size-based: X/Y/W/H/rotation), plus the
     // anglearc (X/Y + radius/startAngle/sweepAngle in math convention, CCW +).
@@ -729,7 +499,7 @@ export function initInspector(state) {
     const hasCircuitHeight = isCircuit && CIRCUIT_HEIGHT_ELEMENTS.has(circElem);
     const isAxes = obj.type === "axes";
     const axisVariant = isAxes ? (obj.axisVariant || "cross") : null;
-    sec3.style.display = (isShape || isImage || isArc || isRightAngle || isCircuit || isLabeler) ? "" : "none";
+
     // Toggle which rows belong to this selection: arc swaps W/H + rotation for
     // radius + start/sweep angle; circuit (two terminals) hides the box rows.
     xyPair.style.display  = (isCircuit || isLabeler) ? "none" : "grid";
@@ -788,33 +558,15 @@ export function initInspector(state) {
     }
     arcLabelEditRow.style.display = isArc ? "" : "none";
 
-    // 진자 section: pendulum-only display toggles + length label. The label input is
-    // shown/enabled only while 길이표시 is on (mirrors the dimension-label pattern).
-    const isSpring = obj.type === "spring";
-    secSpring.style.display = isSpring ? "" : "none";
-    // 기구 갈래별 옵션(슬릿 틈 개수·장치 상자 단자 …). 옵션이 없는 갈래는 sync가 숨긴다.
-    if (obj.type === "apparatus") syncApparatus(obj);
-    else secApparatus.style.display = "none";
+    if (isApparatus) syncApparatus(obj);
     syncOpticalBench(obj);
     syncLabApparatus(obj);
-    if (isSpring) syncSpring(obj);
+    if (obj.type === "spring") syncSpring(obj);
+    if (obj.type === "chargefield") syncChargeField(obj);
+    if (obj.type === "fieldlines") syncFieldLines(obj);
+    if (obj.type === "standingwave") syncStandingWave(obj);
 
-    // 장(場)·정상파 section: 각 타입 하나를 골랐을 때만.
-    const isChargeField = obj.type === "chargefield";
-    secChargeField.style.display = isChargeField ? "" : "none";
-    if (isChargeField) syncChargeField(obj);
-
-    const isFieldLines = obj.type === "fieldlines";
-    secFieldLines.style.display = isFieldLines ? "" : "none";
-    if (isFieldLines) syncFieldLines(obj);
-
-    const isStandingWave = obj.type === "standingwave";
-    secStandingWave.style.display = isStandingWave ? "" : "none";
-    if (isStandingWave) syncStandingWave(obj);
-
-    const isPendulum = obj.type === "pendulum";
-    secPend.style.display = isPendulum ? "" : "none";
-    if (isPendulum) {
+    if (obj.type === "pendulum") {
       pendCenterCb.cb.checked = obj.showCenterGhost !== false;
       pendSymCb.cb.checked = obj.showSymmetricGhost !== false;
       pendLenCb.cb.checked = obj.showLengthLabel !== false;
@@ -832,15 +584,8 @@ export function initInspector(state) {
       pendBobInp.disabled = !!obj.locked;
     }
 
-    // 좌표평면 section: range/grid/tick/number-label/axis-name/export options.
-    const isCoordplane = obj.type === "coordplane";
-    secCoord.style.display = isCoordplane ? "" : "none";
-    if (isCoordplane) syncCoordplane(obj);
-
-    // 함수 그래프 section: formula / domain / 곡선으로 변환.
-    const isFuncgraph = obj.type === "funcgraph";
-    secFunc.style.display = isFuncgraph ? "" : "none";
-    if (isFuncgraph) syncFuncgraph(obj);
+    if (obj.type === "coordplane") syncCoordplane(obj);
+    if (obj.type === "funcgraph") syncFuncgraph(obj);
 
     // 상자 라벨: rect/ellipse만. 안쪽(가운데)·바깥(위/아래/왼/오른) 두 슬롯을 동시에 쓴다
     // (docs/BOX_LABEL_DUAL_SPEC.md).
@@ -937,11 +682,6 @@ export function initInspector(state) {
       if (document.activeElement !== tickInp) tickInp.value = (obj.tickSpacing ?? 5).toString();
     }
 
-    // Section 4
-    sec4.style.display = "";
-    lockCb.checked = !!(obj.locked);
-    positionLockCb.checked = !!(obj.positionLocked);
-    positionLockCb.disabled = !!(obj.locked);
     xF.inp.disabled = !!(obj.locked || obj.positionLocked);
     yF.inp.disabled = !!(obj.locked || obj.positionLocked);
     wF.inp.disabled = !!obj.locked;
@@ -959,8 +699,6 @@ export function initInspector(state) {
     labelPosSel.disabled = !!obj.locked;
     // 상자 라벨 두 슬롯의 잠금은 boxLabel.sync가 함께 처리한다(꺼진 슬롯 비활성과 겹치므로).
     lineLabelInp.disabled = !!obj.locked;
-    textEditBtn.disabled = !!obj.locked;
-    leaderLabelBtn.disabled = !!obj.locked;
     lineLabelTypeRow.sel.disabled = !!obj.locked;
     lineLabelShowCb.disabled = !!obj.locked;
     dimensionLabelInp.disabled = !!obj.locked;
@@ -988,7 +726,7 @@ export function initInspector(state) {
     clampFlipCb.disabled = !!obj.locked;
     scaleTextInp.disabled = !!obj.locked;
     Object.values(axisVarBtns).forEach((btn) => { btn.disabled = !!obj.locked; });
-    setStyleControlsDisabled(styleDisabled, fn, !!obj.locked);
+    setStyleControlsDisabled(styleDisabled, !!obj.locked);
   }
 
   state.subscribe(populate);

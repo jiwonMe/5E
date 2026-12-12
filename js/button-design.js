@@ -47,18 +47,7 @@ export function initButtonDesign(doc = document) {
   });
   observer.observe(doc.body, { childList: true, subtree: true, attributes:true, attributeFilter:['hidden'] });
   syncOpenStates();
-  const graph = doc.getElementById('graph-tool-open');
   const hub = doc.querySelector('.image-workflow-hub');
-  const ai = doc.getElementById('ai-image-install-open');
-  if (graph && hub && ai) {
-    graph.classList.remove('advanced-tool-btn');
-    graph.classList.add('object-search-trigger');
-    // 10-24 시안 20: 좌표축 + 곡선 아이콘. 11-07(시안 graph-hub-1107 G1): 이름 「그래프」 — 올리거나 누르면 세 갈래.
-    graph.innerHTML = '<svg class="search-trigger-ico ds-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 4v16h16"/><path d="M6 16c2.3-6.2 4.5-8 6.4-5.3s3.1 .9 4.4-3.2"/><path d="M19.5 2.5v4M17.5 4.5h4"/></svg><span class="search-trigger-label">AI 그래프</span>';
-    // 11-11: 이름 「AI 그래프」(AI 이미지와 짝), 아이콘에 같은 반짝임 표시.
-    graph.title = 'AI 그래프 — 사진에서 복원 (대화로 만들기·직접은 AI 창 위 줄에서)'; graph.setAttribute('aria-label', 'AI 그래프');
-    ai.before(graph);
-  }
   // 아래 줄 네 기능 단축키 — ⌥ + 첫 글자(윈도우 Alt). O 오브젝트 · L 라이브러리 · G AI 그래프 · I AI 이미지.
   if (hub && !doc.documentElement.dataset.libraryShortcut) {
     doc.documentElement.dataset.libraryShortcut = 'on';
@@ -83,13 +72,6 @@ export function initButtonDesign(doc = document) {
       if (!target || target.disabled || target.offsetParent === null) return;
       event.preventDefault(); target.click();
     });
-  }
-  if (hub && !doc.getElementById('exam-pool-open')) {
-    const examPool = doc.createElement('button');
-    examPool.id = 'exam-pool-open'; examPool.type = 'button';
-    examPool.className = 'object-search-trigger'; examPool.disabled = true;
-    examPool.textContent = '5E_ExamPool'; examPool.title = '5E_exam · 준비 중';
-    hub.append(examPool);
   }
   const clickAnimations = new WeakMap();
   doc.addEventListener('click', event => {

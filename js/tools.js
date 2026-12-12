@@ -13,7 +13,6 @@ import { previewStorage as localStorage } from './preview-storage.js?v=1.7.0-fou
 // survive zoom/pan unchanged (DESIGN 1-2).
 
 import { screenToWorld, getRenderScale, worldToScreen } from "./viewport.js?v=1.7.0-four-session-integration";
-import { registerEscapeLayer } from "./escape-layers.js?v=1.7.0-four-session-integration";
 import { loadDefaults, applyToolDefaultsToNewObject } from './tool-defaults.js?v=1.7.0-four-session-integration';
 import {
   TEXT_FONTS, DEFAULT_TEXT_FONT, DEFAULT_TEXT_SIZE_PX, DEFAULT_TEXT_SIZE_MM,
@@ -130,12 +129,6 @@ const SYMBOL_TOOLS = new Set(["CIRCUIT", "OPTICS", "ARC", "APPARATUS", "SVGASSET
   // 화학 부품 (2026-07-31) — docs/CHEM_PARTS_SPEC.md
   "VESSEL", "CHEMMODEL", "PARTICLEBOX", "ORBITAL", "BONDGROUP",
   "CHEMCHART", "AXISBREAK", "CHEMGRAPH", "ELECTRODE", "PERIODIC", "BUBBLE"]);
-const TOOL_CHOOSER_GROUPS = [
-  { btn: "tool-text-merged", chooser: "chooser-text", persistent: true, tools: ["T", "LABELER"] },
-  { btn: "tool-angle-merged", chooser: "chooser-angle", persistent: true, tools: ["ARC", "RIGHTANGLE"] },
-  { btn: "tool-cut-merged", chooser: "chooser-cut", persistent: true, tools: ["CROP", "DELAYED_CUT", "ERASE"] },
-];
-
 /* ----- public: wire buttons, keyboard, and the drawing gestures ----- */
 export function initTools(svg, state) {
   _svg = svg;
@@ -149,8 +142,6 @@ export function initTools(svg, state) {
   initPick(svg); // pick.js keeps its own _svg for text/formula getBBox hit-testing
   _state = state;
 
-  setupButtons();
-  setupToolChoosers();
   setupKeyboard();
   setupDrawing();
   setupClickDrawing(_svg, _state);
@@ -180,112 +171,6 @@ export function setActiveTool(tool) {
     s.activeTool = tool;
     s.draft = null; // arming another tool discards any unfinished draft
   });
-}
-
-/* ----- left-panel buttons (the plain V/R/O/Y/L/P/C/T/rotate drawing tools) ----- */
-// These map ONE button to ONE tool via data-tool. Library symbol buttons are NOT
-// wired here — they carry data-symbol and are handled by templates.js, which calls
-// armSymbol() below to record the variant and arm the shared placement tool.
-function setupButtons() {
-  document.querySelectorAll("[data-tool]").forEach((btn) => {
-    btn.addEventListener("click", () => setActiveTool(btn.dataset.tool));
-  });
-}
-
-/* ----- 통합 도구 버튼(텍스트·라벨러 / 각도·직각) 선택 팝오버 -----
- * 통합 버튼을 누르면 옆에 팝오버가 떠 둘 중 하나를 고른다. 팝오버 안의 옵션 버튼은 진짜
- * data-tool/data-symbol을 달고 있어 클릭 시 기존 파이프라인(setupButtons / #tool-list 위임)이
- * 그대로 도구를 켠다 — 여기서는 팝오버 열고/닫고/위치만 잡는다. 단축키는 팝오버가 숨겨져
- * 있어도 이 옵션 버튼을 querySelector로 찾아 click()하므로 그대로 작동한다. */
-function setupToolChoosers() {
-  const closeAll = () => {
-    document.querySelectorAll(".tool-chooser").forEach((c) => { c.hidden = true; });
-    document.querySelectorAll(".tool-btn.is-open").forEach((b) => {
-      b.classList.remove("is-open");
-      b.setAttribute("aria-expanded", "false");
-    });
-    if (_state) syncButtons(_state.get().activeTool);
-  };
-  let anyBound = false;
-  TOOL_CHOOSER_GROUPS.forEach(({ btn, chooser, persistent }) => {
-    const b = document.getElementById(btn), c = document.getElementById(chooser);
-    if (!b || !c) return;
-    registerEscapeLayer(c, () => { closeAll(); b.focus(); });
-    anyBound = true;
-    let closeTimer = 0;
-    const open = () => {
-      closeAll();
-      c.hidden = false;
-      c.dataset.persistent = persistent ? "true" : "false";
-      b.classList.add("is-open");
-      b.setAttribute("aria-expanded", "true");
-      // While choosing a child tool, suppress the old tool highlight. The
-      // selected child will restore its own active state after it is armed.
-      document.querySelectorAll(".tool-btn.is-active").forEach((tool) => tool.classList.remove("is-active"));
-
-      const uiZoom = Number.parseFloat(getComputedStyle(document.body).zoom) || 1;
-      const buttonRect = b.getBoundingClientRect();
-      const panelRect = document.getElementById("panel-left")?.getBoundingClientRect();
-      const popupRect = c.getBoundingClientRect();
-      const panelRight = panelRect?.right || buttonRect.right;
-      const gap = 12;
-      // Always clear the button's own right edge. On narrow layouts the
-      // panel rect can be narrower than an overflowing tool button.
-      let left = Math.max(buttonRect.right + gap, panelRight + gap);
-      let top = buttonRect.top;
-      // If the side does not fit, keep the popup below the tool panel rather
-      // than covering the button grid.
-      if (left + popupRect.width > window.innerWidth - 8) {
-        left = Math.max(8, panelRight - popupRect.width);
-        top = Math.min(buttonRect.bottom + gap, window.innerHeight - popupRect.height - 8);
-      }
-      // getBoundingClientRect() is in rendered pixels, while a fixed child
-      // of body uses the pre-zoom coordinate system. Convert back so the
-      // popup never slides over its triggering button at medium/small zoom.
-      c.style.left = Math.round(left / uiZoom) + "px";
-      c.style.top = Math.round(Math.max(8, top) / uiZoom) + "px";
-    };
-    const scheduleClose = () => {
-      if (persistent) return;
-      window.clearTimeout(closeTimer);
-      closeTimer = window.setTimeout(() => {
-        // Use the shared closer so the temporary blue "open" state is also
-        // removed when the pointer leaves without choosing a child tool.
-        if (!b.matches(":hover") && !c.matches(":hover")) closeAll();
-      }, 160);
-    };
-    b.addEventListener("click", (e) => {
-      e.stopPropagation();               // 바깥클릭 닫기 리스너가 방금 연 걸 닫지 않게
-      const willOpen = c.hidden;
-      closeAll();
-      if (willOpen) {
-        // A merged button is a chooser, not the previously armed drawing
-        // tool. Clear the old tool highlight while child options are open;
-        // choosing an option arms the actual tool afterwards.
-        open();
-      }
-    });
-    if (!persistent) {
-      b.addEventListener("mouseenter", () => { window.clearTimeout(closeTimer); open(); });
-      b.addEventListener("mouseleave", scheduleClose);
-      c.addEventListener("mouseenter", () => window.clearTimeout(closeTimer));
-      c.addEventListener("mouseleave", scheduleClose);
-    }
-    // 옵션 클릭 = 도구 선택(기존 위임이 처리) + 팝오버 닫기.
-    c.addEventListener("click", () => { if (!persistent) closeAll(); });
-  });
-  if (anyBound) {
-    // 팝오버 바깥을 누르면 닫는다(통합 버튼 자신은 stopPropagation으로 제외됨).
-    document.addEventListener("click", (e) => {
-      if (e.target.closest(".tool-chooser")) return;
-      // A persistent chooser belongs to the armed child tool. Canvas clicks
-      // must remain drawing input and must not dismiss it. Another toolbar
-      // button still closes it normally.
-      const persistentOpen = document.querySelector('.tool-chooser[data-persistent="true"]:not([hidden])');
-      if (persistentOpen && !e.target.closest(".tool-btn")) return;
-      if (!e.target.closest(".tool-chooser")) closeAll();
-    });
-  }
 }
 
 /* ----- arm a library symbol (called by templates.js for "shape"-kind symbols) -----
@@ -331,54 +216,11 @@ function syncButtons(activeTool) {
   // A library symbol stays armed only while its placement tool is active; any plain
   // tool (or the auto-return to V after a commit) clears the symbol highlight.
   if (!SYMBOL_TOOLS.has(activeTool)) _activeSymbolId = null;
-  for (const group of TOOL_CHOOSER_GROUPS) {
-    if (group.tools.includes(activeTool)) continue;
-    const chooser = document.getElementById(group.chooser);
-    const button = document.getElementById(group.btn);
-    // 12-02: 매 갱신마다 불리므로 값이 다를 때만 쓴다(같은 값도 변경 기록을 남겨 관찰자들을 깨웠다).
-    if (chooser && !chooser.hidden) chooser.hidden = true;
-    if (button?.classList.contains("is-open")) button.classList.remove("is-open");
-    if (button && button.getAttribute("aria-expanded") !== "false") button.setAttribute("aria-expanded", "false");
-  }
-  // Plain tool buttons: one button ↔ one tool (unchanged behavior).
-  document.querySelectorAll("[data-tool]").forEach((btn) => {
-    btn.classList.toggle("is-active", btn.dataset.tool === activeTool);
-  });
   // Symbol buttons share a placement tool but each has a UNIQUE data-symbol, so
   // exactly one highlights — keyed on the armed symbol id, not the shared tool.
   document.querySelectorAll("[data-symbol]").forEach((btn) => {
     btn.classList.toggle("is-active", btn.dataset.symbol === _activeSymbolId);
   });
-  // 통합 버튼(텍스트·라벨러 / 각도·직각)은 data-tool/data-symbol이 없으니 직접 하이라이트한다.
-  const tm = document.getElementById("tool-text-merged");
-  if (tm) tm.classList.toggle("is-active", activeTool === "T" || _activeSymbolId === "labeler");
-  const am = document.getElementById("tool-angle-merged");
-  if (am) am.classList.toggle("is-active", _activeSymbolId === "anglearc" || _activeSymbolId === "rightangle");
-  const cm = document.getElementById("tool-cut-merged");
-  if (cm) cm.classList.toggle("is-active", activeTool === "CROP" || activeTool === "DELAYED_CUT" || activeTool === "ERASE");
-  // 12-01 사용자: 묶음 단추에는 지금 고른 하위 도구의 아이콘이 보여야 한다(단축키로 골라도).
-  syncMergedIcons(activeTool);
-}
-
-// 묶음 단추(#tool-*-merged)의 아이콘을 지금 고른 하위 도구 것으로. 하위 도구가 아니면 처음 아이콘으로 되돌린다.
-const _mergedDefaultIcon = new Map();
-function syncMergedIcons(activeTool) {
-  for (const { btn, chooser, tools } of TOOL_CHOOSER_GROUPS) {
-    const b = document.getElementById(btn), c = document.getElementById(chooser);
-    const holder = b?.querySelector("kbd");
-    if (!b || !c || !holder) continue;
-    if (!_mergedDefaultIcon.has(btn)) _mergedDefaultIcon.set(btn, holder.innerHTML);
-    let icon = null;
-    if (tools.includes(activeTool)) {
-      // 지시선 라벨·각도·직각은 data-tool이 아니라 data-symbol 단추라, 도구 이름(LABELER·ARC…)으로는 못 찾는다 — 고른 부품 이름으로 찾는다.
-      icon = c.querySelector(`[data-tool="${activeTool}"] .chooser-ico svg`) || (_activeSymbolId && c.querySelector(`[data-symbol="${_activeSymbolId}"] .chooser-ico svg`)) || null;
-    }
-    let want = _mergedDefaultIcon.get(btn);
-    if (icon) { const clone = icon.cloneNode(true); clone.classList.add("tool-ico"); clone.setAttribute("aria-hidden", "true"); want = clone.outerHTML; }
-    if (holder.dataset.subFor === (icon ? want : "")) continue;
-    holder.dataset.subFor = icon ? want : "";
-    holder.innerHTML = want;
-  }
 }
 
 // Mirrors transform.js's own F-key precondition (selected, unlocked, type "triangle")

@@ -40,143 +40,63 @@ const PARTS = [
   ["hasTicks", "눈금", "안쪽 벽에 눈금을 긋습니다. 종류마다 눈금 수가 다릅니다."],
 ];
 
-function row(labelText) {
-  const r = document.createElement("div");
-  r.className = "insp-row";
-  const l = document.createElement("label");
-  l.className = "insp-field-label";
-  l.textContent = labelText;
-  r.appendChild(l);
-  return r;
-}
-
-function numRow(body, labelText, { step, min, max, unit, title }) {
-  const r = row(labelText);
-  const inp = document.createElement("input");
-  inp.type = "number";
-  inp.step = String(step);
-  inp.min = String(min);
-  inp.max = String(max);
-  inp.className = "insp-input";
-  r.appendChild(inp);
-  if (unit) {
-    const u = document.createElement("span");
-    u.className = "insp-unit";
-    u.textContent = unit;
-    r.appendChild(u);
-  }
-  if (title) r.title = title;
-  body.appendChild(r);
-  return inp;
-}
-
-function selectRow(body, labelText, options, title) {
-  const r = row(labelText);
-  const sel = document.createElement("select");
-  sel.className = "insp-input";
-  options.forEach(([v, t]) => {
-    const o = document.createElement("option");
-    o.value = v; o.textContent = t;
-    sel.appendChild(o);
-  });
-  r.appendChild(sel);
-  if (title) r.title = title;
-  body.appendChild(r);
-  return sel;
-}
-
 export function initVesselSection(state) {
   const content = document.getElementById("inspector-content");
   if (!content) return;
 
-  const body = document.createElement("div");
-  body.className = "insp-body";
-
-  // ----- 용기 종류 -----
-  const kindSel = selectRow(
-    body, "용기 종류",
-    VESSEL_KINDS.map((k) => [k, KIND_KO[k] || k]),
-    "종류를 바꾸면 액체가 그 도형 안쪽 모양을 그대로 따라갑니다.",
-  );
-
-  const appearanceSel = selectRow(body, "그림 표현", [["diagram", "단면 도식(2D)"], ["exam", "입체 삽화(3D)"]]);
-  const depthInp = numRow(body, "입체 깊이(비율)", { step: 0.01, min: 0.02, max: 0.3 });
-  const fillModeSel = selectRow(body, "액체 설정", [["height", "액면 비율"], ["volume", "용량(mL)"]],
-    "용량은 모식도의 단면으로 환산합니다. 그림 크기(mm)와 용량(mL)은 별도 설정입니다.");
-  const capacityInp = numRow(body, "전체 용량", { step: 10, min: 0.1, max: 100000, unit: "mL" });
-  const volumeInp = numRow(body, "액체량", { step: 1, min: 0, max: 100000, unit: "mL" });
-  const stepInp = numRow(body, "눈금 간격", { step: 1, min: 0.01, max: 100000, unit: "mL",
-    title: "최대 25개로 표시하며 촘촘한 눈금은 간격의 정수배로 줄입니다. 뷰렛은 위에서 0입니다." });
-  const numberRowEl = row("눈금 숫자");
-  const numbersCb = document.createElement("input"); numbersCb.type = "checkbox";
-  numberRowEl.appendChild(numbersCb); body.appendChild(numberRowEl);
-  const leftInp = numRow(body, "왼쪽 액면", { step: 0.02, min: 0, max: 1 });
-  const rightInp = numRow(body, "오른쪽 액면", { step: 0.02, min: 0, max: 1 });
-  const rightColorRow = row("오른쪽 용액 색");
-  const rightColorInp = document.createElement("input"); rightColorInp.type = "color"; rightColorInp.className = "insp-input";
-  rightColorRow.appendChild(rightColorInp); body.appendChild(rightColorRow);
-  const partitionRow = row("칸막이");
-  const partitionCb = document.createElement("input"); partitionCb.type = "checkbox";
-  partitionRow.appendChild(partitionCb); body.appendChild(partitionRow);
-  const partitionInp = numRow(body, "칸막이 위치", { step: 0.05, min: 0.05, max: 0.95 });
-  const membraneRow = row("반투막");
-  const membraneCb = document.createElement("input"); membraneCb.type = "checkbox";
-  membraneRow.appendChild(membraneCb); body.appendChild(membraneRow);
-  const valveInp = numRow(body, "꼭지 각도", { step: 90, min: 0, max: 90, unit: "°",
-    title: "꼭지의 방향을 바꿉니다. 유체 흐름을 자동 계산하지 않습니다." });
-
-  // ----- 액면 · 색 -----
-  const liquidInp = numRow(body, "액면 높이", {
-    step: 0.02, min: 0, max: 1,
-    title: "0 이면 액체가 없고, 1 이면 안쪽 상자를 가득 채웁니다.",
-  });
-
-  const colorRow = row("용액 색");
-  const colorInp = document.createElement("input");
-  colorInp.type = "color";
-  colorInp.className = "insp-input";
-  colorRow.title = "기출은 무채색입니다(기본 #d9dcdf).";
-  colorRow.appendChild(colorInp);
-  body.appendChild(colorRow);
-
-  // ----- 피스톤 위치 -----
-  const pistonInp = numRow(body, "피스톤 위치", {
-    step: 0.02, min: 0, max: 1,
-    title: "0 이 바닥, 1 이 입구입니다. [부속]에서 피스톤을 켜야 보입니다.",
-  });
-
-  // ----- 부속 -----
-  const partCbs = {};
-  PARTS.forEach(([key, ko, title]) => {
-    const r = row(ko);
-    const cb = document.createElement("input");
-    cb.type = "checkbox";
-    r.appendChild(cb);
-    r.title = title;
-    body.appendChild(r);
-    partCbs[key] = cb;
-  });
-
-  // ----- 내부 텍스트 -----
-  const textRowEl = row("내부 텍스트");
-  textRowEl.style.alignItems = "flex-start";
-  const textTa = document.createElement("textarea");
-  textTa.className = "insp-input";
-  textTa.rows = 2;
-  textTa.style.flex = "1";
-  textTa.style.resize = "vertical";
-  textTa.placeholder = "A(g) 2 mol\n1 L";
-  textRowEl.title =
-    "줄바꿈으로 여러 줄을 넣습니다.\n" +
-    "아래첨자는 밑줄로: H_2O · 위첨자는 꺾쇠로: A^{2+}";
-  textRowEl.appendChild(textTa);
-  body.appendChild(textRowEl);
-
-  const posSel = selectRow(body, "텍스트 위치", TEXT_POSITIONS, "안쪽 상자를 기준으로 위·중앙·아래에 놓습니다.");
-
-  const section = makeSection("용기", body);
-  section.style.display = "none";
-  content.appendChild(section);
+  const form = makeSection("용기", { id: "vessel", fields: {
+    kindSel: {
+      type: "select", label: "용기 종류", options: VESSEL_KINDS.map(k => [k, KIND_KO[k] || k]),
+      title: "종류를 바꾸면 액체가 그 도형 안쪽 모양을 그대로 따라갑니다.",
+    },
+    appearanceSel: { type: "select", label: "그림 표현", options: [["diagram", "단면 도식(2D)"], ["exam", "입체 삽화(3D)"]] },
+    depthInp: { type: "number", label: "입체 깊이(비율)", min: 0.02, max: 0.3, step: 0.01 },
+    fillModeSel: {
+      type: "select", label: "액체 설정", options: [["height", "액면 비율"], ["volume", "용량(mL)"]],
+      title: "용량은 모식도의 단면으로 환산합니다. 그림 크기(mm)와 용량(mL)은 별도 설정입니다.",
+    },
+    capacityInp: { type: "number", label: "전체 용량", min: 0.1, max: 100000, step: 10, unit: "mL" },
+    volumeInp: { type: "number", label: "액체량", min: 0, max: 100000, step: 1, unit: "mL" },
+    stepInp: {
+      type: "number", label: "눈금 간격", min: 0.01, max: 100000, step: 1, unit: "mL",
+      title: "최대 25개로 표시하며 촘촘한 눈금은 간격의 정수배로 줄입니다. 뷰렛은 위에서 0입니다.",
+    },
+    numbersCb: { type: "checkbox", label: "눈금 숫자" },
+    leftInp: { type: "number", label: "왼쪽 액면", min: 0, max: 1, step: 0.02 },
+    rightInp: { type: "number", label: "오른쪽 액면", min: 0, max: 1, step: 0.02 },
+    rightColorInp: { type: "color", label: "오른쪽 용액 색" },
+    partitionCb: { type: "checkbox", label: "칸막이" },
+    partitionInp: { type: "number", label: "칸막이 위치", min: 0.05, max: 0.95, step: 0.05 },
+    membraneCb: { type: "checkbox", label: "반투막" },
+    valveInp: {
+      type: "number", label: "꼭지 각도", min: 0, max: 90, step: 90, unit: "°",
+      title: "꼭지의 방향을 바꿉니다. 유체 흐름을 자동 계산하지 않습니다.",
+    },
+    liquidInp: {
+      type: "number", label: "액면 높이", min: 0, max: 1, step: 0.02,
+      title: "0 이면 액체가 없고, 1 이면 안쪽 상자를 가득 채웁니다.",
+    },
+    colorInp: { type: "color", label: "용액 색", title: "기출은 무채색입니다(기본 #d9dcdf)." },
+    pistonInp: {
+      type: "number", label: "피스톤 위치", min: 0, max: 1, step: 0.02,
+      title: "0 이 바닥, 1 이 입구입니다. [부속]에서 피스톤을 켜야 보입니다.",
+    },
+    ...Object.fromEntries(PARTS.map(([key, label, title]) => [key, { type: "checkbox", label, title }])),
+    textTa: {
+      type: "textarea", label: "내부 텍스트", placeholder: "A(g) 2 mol\n1 L", rows: 2, proportional: true,
+      title: "줄바꿈으로 여러 줄을 넣습니다.\n아래첨자는 밑줄로: H_2O · 위첨자는 꺾쇠로: A^{2+}",
+    },
+    posSel: { type: "select", label: "텍스트 위치", options: TEXT_POSITIONS, title: "안쪽 상자를 기준으로 위·중앙·아래에 놓습니다." },
+  } });
+  const { section } = form;
+  const {
+    kindSel, appearanceSel, depthInp, fillModeSel, capacityInp, volumeInp, stepInp,
+    numbersCb, leftInp, rightInp, rightColorInp, partitionCb, partitionInp, membraneCb,
+    valveInp, liquidInp, colorInp, pistonInp, textTa, posSel,
+  } = form.inputs;
+  const { numbersCb: numberRowEl, rightColorInp: rightColorRow, partitionCb: partitionRow, membraneCb: membraneRow } = form.rows;
+  const standalone = !section.parentElement;
+  if (standalone) content.appendChild(section);
 
   function selected() {
     const s = state.get();
@@ -247,8 +167,8 @@ export function initVesselSection(state) {
     commit((t) => { t.pistonAt = Math.min(1, Math.max(0, v)); });
   });
   PARTS.forEach(([key]) => {
-    partCbs[key].addEventListener("change", () => {
-      const on = partCbs[key].checked;
+    form.inputs[key].addEventListener("change", () => {
+      const on = form.inputs[key].checked;
       commit((t) => { t[key] = on; });
     });
   });
@@ -263,8 +183,8 @@ export function initVesselSection(state) {
 
   function sync() {
     const o = selected();
-    if (!o) { section.style.display = "none"; return; }
-    section.style.display = "";
+    if (standalone) section.style.display = o ? "" : "none";
+    if (!o) return;
     const f = vesselFill(o), tank = o.kind === "tank", uTube = o.kind === "u_tube";
     const split = uTube || (tank && o.hasPartition);
     const calibrated = VOLUME_KINDS.includes(o.kind) && !split;
@@ -286,13 +206,13 @@ export function initVesselSection(state) {
     set(partitionInp, o.partitionAt ?? 0.5); show(partitionInp, tank && o.hasPartition);
     membraneCb.checked = !!o.hasMembrane; membraneRow.style.display = uTube ? "" : "none";
     set(valveInp, o.valveAngle ?? 0); show(valveInp, !!o.hasStopcock || o.kind === "burette" && o.illustrationStyle === "exam");
-    body.querySelectorAll("input, select, textarea").forEach(inp => { inp.disabled = !!o.locked; });
+    section.querySelectorAll("input, select, textarea").forEach(inp => { inp.disabled = !!o.locked; });
     // 편집 중인 칸은 건드리지 않는다(입력 중 커서가 튀는 것 방지 — section-legend.js 와 같다).
     if (document.activeElement !== kindSel) kindSel.value = VESSEL_KINDS.includes(o.kind) ? o.kind : "box";
     if (document.activeElement !== liquidInp) liquidInp.value = Number.isFinite(o.liquid) ? o.liquid : 0.34;
     if (document.activeElement !== colorInp) colorInp.value = o.liquidColor || "#d9dcdf";
     if (document.activeElement !== pistonInp) pistonInp.value = Number.isFinite(o.pistonAt) ? o.pistonAt : 0.66;
-    PARTS.forEach(([key]) => { partCbs[key].checked = !!o[key]; });
+    PARTS.forEach(([key]) => { form.inputs[key].checked = !!o[key]; });
     if (document.activeElement !== textTa) textTa.value = String(o.text ?? "");
     if (document.activeElement !== posSel) {
       posSel.value = o.textPos === "top" || o.textPos === "bottom" ? o.textPos : "middle";

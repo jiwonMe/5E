@@ -1,3 +1,4 @@
+import { mountAiComposer, workbenchView as panelView } from './generated/editors.js?v=1.7.0-four-session-integration';
 import { grayscaleGeneratedPng } from './ai-grayscale-png.js?v=1.7.0-four-session-integration';
 import { AI_WORKFLOW_KINDS, normalizeAIWorkflowKind, isGraphWorkflow, isCreationWorkflow } from './ai-workflow-kinds.js?v=1.7.0-four-session-integration';
 import { graphDescriptionSource, prepareGraphDescriptionPlan } from './graph/description-contract.js?v=1.7.0-four-session-integration';
@@ -599,7 +600,7 @@ export async function acknowledgeActiveTaskClearCancellation({ tab, activeTaskTa
   return { acknowledged: true };
 }
 
-function initAiTaskPanel(state, { panel, desktop, clientScope, newWorkspace, spreadTasks = null, switchWorkflow, navigationChanged, workspaceEmpty, clearCollection, selectCollection, launchSelected, selectedTaskCount, selectedTaskBlocked = () => 0, cancelWorkspaceJob, resumeAfterLogin, revealWorkspace = null, materializeCandidate }) {
+function initAiTaskPanel(state, { panel, desktop, clientScope, spreadTasks = null, switchWorkflow, navigationChanged, timingChanged, workspaceEmpty, clearCollection, launchSelected, selectedTaskCount, selectedTaskBlocked = () => 0, cancelWorkspaceJob, resumeAfterLogin, revealWorkspace = null, materializeCandidate }) {
   if (!panel) return;
   const lifecycle = new AbortController();
   const disposalCallbacks = [];
@@ -623,6 +624,9 @@ function initAiTaskPanel(state, { panel, desktop, clientScope, newWorkspace, spr
   }, { signal: lifecycle.signal });
   const status = panel.querySelector("[data-ai-status]");
   const log = panel.querySelector("[data-ai-log]");
+  const { chat, dispose: disposeView } = panelView(panel);
+  if (disposeView) disposalCallbacks.push(disposeView);
+  const scrollLog = () => { log.scrollTop = log.scrollHeight; };
   const input = panel.querySelector("[data-ai-input]");
   const chatInput = panel.querySelector("[data-ai-chat-input]");
   const file = panel.querySelector("[data-ai-source-file]");
@@ -872,7 +876,6 @@ function initAiTaskPanel(state, { panel, desktop, clientScope, newWorkspace, spr
   const batchGrid = panel.querySelector("[data-ai-batch-grid]");
   const batchSummary = panel.querySelector("[data-ai-batch-summary]");
   const tabList = panel.querySelector("[data-ai-tab-list]");
-  const tabClearButton = panel.querySelector("[data-ai-tab-clear]");
   const reviewModeCheckbox = panel.querySelector("[data-ai-review-mode]");
   const reviewModelSelect = panel.querySelector("[data-ai-review-model]");
   const reviewEffortSelect = panel.querySelector("[data-ai-review-effort]");
@@ -925,7 +928,7 @@ function initAiTaskPanel(state, { panel, desktop, clientScope, newWorkspace, spr
   let serverTurnFinished = false;
   let newEngineRunActive = false; // 1.8.0 새 엔진(그림·그래프 그림)이 도는 중 — 엔진이 단계마다 다시 시도한다
   let previewPending = false;
-  let tokenFooterNode = null;
+  let tokenFooterKey;
   let currentTurnStartedAt = 0;
   let latestGeneratedSrc = null;
   let currentEngine = IMAGE_ENGINE_IDS.RASTER;
@@ -1074,7 +1077,6 @@ function initAiTaskPanel(state, { panel, desktop, clientScope, newWorkspace, spr
   let requestToken = null;
   let requestTimeout = null;
   const taskViews = new Map();
-  const taskRows = new Map();
   const batchRuns = new Map();
   const unclaimedBatchEvents = [];
   let batchActive = false;
@@ -1189,11 +1191,10 @@ function initAiTaskPanel(state, { panel, desktop, clientScope, newWorkspace, spr
   }));
   // 11-21 사용자: 대화를 보내면 답이 올 때까지 대화창에 아무 변화가 없어 답하는 중인지 알 수 없었다.
   // 그림 생성 탭에서 대화 답을 기다리는 동안 답 자리에 빛이 흐르는 글자 + 시간에 따라 바뀌는 단계 글을 둔다.
-  let chatThinkingNode = null, chatThinkingTimer = 0;
-  const CHAT_THINKING_STEPS = [[0, '생각하는 중'], [4000, '말씀을 정리하는 중'], [10000, '그림 구성을 짜는 중'], [20000, '조금만 더 기다려 주세요']];
+  let thinkingKey;
   function hideChatThinking() {
-    if (chatThinkingTimer) { clearInterval(chatThinkingTimer); chatThinkingTimer = 0; }
-    chatThinkingNode?.remove(); chatThinkingNode = null;
+    if (thinkingKey !== undefined) chat.remove(thinkingKey);
+    thinkingKey = undefined;
   }
   // 11-22: 「생성 결과 1를」 같은 조사 오류 — 끝 글자(한글 받침·숫자 읽기)로 을/를을 고른다.
   function objectParticle(word) {
@@ -1203,31 +1204,13 @@ function initAiTaskPanel(state, { panel, desktop, clientScope, newWorkspace, spr
     return '을(를)';
   }
   function showChatThinking() {
-    if (chatThinkingNode?.isConnected) return;
-    hideChatThinking();
-    const node = document.createElement('div');
-    node.className = 'ai-msg assistant ai-chat-thinking'; node.dataset.aiChatThinking = ''; node.setAttribute('role', 'status'); node.setAttribute('aria-live', 'polite');
-    // 11-21 사용자 요청: 움직이는 점 아이콘 + 지금 하는 일 + 흐른 시간(「생각하는 중 · 12초」).
-    const dots = document.createElement('span'); dots.className = 'ai-chat-thinking-dots'; dots.setAttribute('aria-hidden', 'true');
-    for (let i = 0; i < 4; i++) dots.append(document.createElement('i'));
-    const label = document.createElement('span'); label.className = 'ai-chat-thinking-text'; label.textContent = CHAT_THINKING_STEPS[0][1];
-    const clock = document.createElement('span'); clock.className = 'ai-chat-thinking-time';
-    node.append(dots, label, clock); log.appendChild(node); log.scrollTop = log.scrollHeight;
-    const started = Date.now();
-    const tick = () => {
-      const elapsed = Date.now() - started;
-      const text = [...CHAT_THINKING_STEPS].reverse().find(([at]) => elapsed >= at)[1];
-      if (label.textContent !== text) label.textContent = text;
-      const sec = Math.floor(elapsed / 1000);
-      const t = sec >= 60 ? `${Math.floor(sec / 60)}분 ${sec % 60}초` : `${sec}초`;
-      if (clock.textContent !== t) clock.textContent = t;
-    };
-    tick(); chatThinkingTimer = setInterval(tick, 500);
-    chatThinkingNode = node;
+    if (thinkingKey !== undefined) return;
+    thinkingKey = chat.thinking();
+    scrollLog();
   }
-  const addLog = (text, kind = "assistant") => {
+  const addLog = (text, kind = "assistant", transient = false) => {
     if (!text) return null;
-    const keepThinking = kind === 'user' && Boolean(chatThinkingNode);
+    const keepThinking = kind === 'user' && thinkingKey !== undefined;
     hideChatThinking();
     if (keepThinking) queueMicrotask(() => { if (busy && currentTurnType === 'chat' && panel.dataset.aiCreateUi === 'true') showChatThinking(); });
     if (kind === "error") { errorLog.record(text); text = safeAiErrorText(text); }
@@ -1235,20 +1218,9 @@ function initAiTaskPanel(state, { panel, desktop, clientScope, newWorkspace, spr
       text = "이미지 변환을 요청했습니다.";
       kind = "assistant";
     }
-    log.querySelector("[data-ai-log-empty]")?.remove();
-    const message = document.createElement("div");
-    message.className = `ai-msg ${kind}`;
-    // 11-22: AI 답의 **굵게** 표시가 별표째 보이던 것 — 별표 쌍만 굵은 글자로 바꾼다(나머지는 글 그대로, HTML로 읽지 않음).
-    if (kind === 'assistant' && /\*\*[^*\n]+\*\*/.test(text)) {
-      for (const [i, part] of String(text).split(/\*\*([^*\n]+)\*\*/).entries()) {
-        if (!part) continue;
-        if (i % 2) { const strong = document.createElement('strong'); strong.textContent = part; message.append(strong); }
-        else message.append(document.createTextNode(part));
-      }
-    } else message.textContent = text;
-    log.appendChild(message);
-    log.scrollTop = log.scrollHeight;
-    return message;
+    const key = chat.text(String(text), kind, transient);
+    scrollLog();
+    return key;
   };
   const addTokenFooter = (usage) => {
     const total = findNumber(usage, ["totalTokens", "total_tokens"]);
@@ -1259,16 +1231,11 @@ function initAiTaskPanel(state, { panel, desktop, clientScope, newWorkspace, spr
       ? Math.max(1, Math.round(measuredMs / 1000))
       : (currentTurnStartedAt ? Math.max(1, Math.round((Date.now() - currentTurnStartedAt) / 1000)) : null);
     if (total == null && inputTokens == null && outputTokens == null && elapsedSeconds == null) return;
-    if (!tokenFooterNode) {
-      tokenFooterNode = document.createElement("div");
-      tokenFooterNode.className = "ai-turn-usage";
-      log.appendChild(tokenFooterNode);
-    }
-    tokenFooterNode.textContent = [
+    tokenFooterKey = chat.usage([
       currentTurnPerformance?.cacheHit ? "완료된 동일 요청 결과를 불러왔습니다." : "작업이 완료되었습니다.",
       elapsedSeconds != null ? `소요 ${elapsedSeconds}초` : null,
-    ].filter(Boolean).join(" · ");
-    log.scrollTop = log.scrollHeight;
+    ].filter(Boolean).join(" · "), tokenFooterKey);
+    scrollLog();
   };
   // F126: 머리줄 오른쪽 칸이 좁아 말줄임으로 잘리지 않게 짧은 글을 쓰고, 전문은 말풍선으로 보인다.
   const STATUS_FULL = {
@@ -1606,16 +1573,6 @@ function initAiTaskPanel(state, { panel, desktop, clientScope, newWorkspace, spr
     const when = stamp ? new Date(stamp) : null;
     return when && !Number.isNaN(when.getTime()) ? when.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false }) : "";
   };
-  const updateTaskTimingLabels = (tab, label) => {
-    const cachedLabel = taskRows.get(tab?.id)?.row.querySelector(".ai-task-tab-time");
-    if (cachedLabel) cachedLabel.textContent = label;
-    for (const row of document.querySelectorAll?.("[data-tab-id]") || []) {
-      if (row.dataset.tabId === tab?.id) {
-        const node = row.querySelector(".ai-task-tab-time");
-        if (node) node.textContent = label;
-      }
-    }
-  };
   const stopGenerationTimingTimer = () => {
     if (generationTimingTimer) clearInterval(generationTimingTimer);
     generationTimingTimer = null;
@@ -1630,7 +1587,7 @@ function initAiTaskPanel(state, { panel, desktop, clientScope, newWorkspace, spr
       const seconds = Math.floor(request.elapsedMs / 1000);
       const label = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
       if (elapsedTime) { elapsedTime.textContent = label; elapsedTime.dateTime = `PT${seconds}S`; }
-      if (tab) updateTaskTimingLabels(tab, taskTimingLabel(tab));
+      if (tab) timingChanged(tab.id, taskTimingLabel(tab));
       if (request.elapsedMs >= 90_000 && request.phase === 'generating' && !newEngineRunActive) progressDetail.textContent = '90초 넘게 응답을 기다리고 있습니다. 취소할 수 있으며 자동 재시도하지 않습니다.';
       if (!running) stopGenerationTimingTimer();
       return { running, available: true, phase: request.phase, elapsedMs: request.elapsedMs, formatted: label };
@@ -1655,7 +1612,7 @@ function initAiTaskPanel(state, { panel, desktop, clientScope, newWorkspace, spr
     }
     if (generating) generating.dataset.aiPhase = view.phase || "unknown";
     if (eCount) eCount.textContent = String(({ accepted:1, "image-generating":2, "image-received":3, postprocessing:4, "awaiting-terminal":5, terminal:5 })[view.phase] || 1);
-    if (tab) updateTaskTimingLabels(tab, label);
+    if (tab) timingChanged(tab.id, label);
     if (view.running && view.elapsedMs >= 90_000 && !generationLongWaitShown && !newEngineRunActive) {
       generationLongWaitShown = true;
       progressDetail.textContent = "90초 넘게 응답을 기다리고 있습니다. 작업 취소로 중단할 수 있으며 자동 재시도하지 않습니다.";
@@ -1776,8 +1733,6 @@ function initAiTaskPanel(state, { panel, desktop, clientScope, newWorkspace, spr
     }
     panel.dataset.aiBusy = String(on);
     navigationChanged();
-    const addTaskButton = panel.querySelector('[data-ai-task-add]');
-    if (addTaskButton) addTaskButton.disabled = false;
     sendButton.disabled = on;
     input.disabled = on || (!isExamBrief(taskTabs.get(activeTaskTabId)) && isWhitePngWorkflow({ mode: selectedMode, outputEngine: selectedOutputEngine }) && generatedImages.length === 0);
     chatButton.disabled = on;
@@ -3099,11 +3054,6 @@ function initAiTaskPanel(state, { panel, desktop, clientScope, newWorkspace, spr
     const fixedModel=panel.querySelector('[data-ai-fixed-model]'); if(fixedModel)fixedModel.hidden=!graph;
     panel.dataset.aiWorkflow = conversionKind;
     panel.dataset.aiCreation = String(isCreationWorkflow(conversionKind));
-    const rail = panel.querySelector('.ai-task-rail');
-    rail?.setAttribute('aria-label', graph ? '그래프 작업대' : '이미지 작업대');
-    const railTitle = rail?.querySelector('.ai-rail-heading > strong');
-    if (railTitle) railTitle.textContent = graph ? '그래프 작업대' : '이미지 작업대';
-    panel.querySelector('[data-ai-tabs]')?.setAttribute('aria-label', graph ? '그래프 작업대' : '이미지 작업대');
     // 11-11: 실행 단추(data-ai-send)도 data-ai-comments-apply를 갖게 됐으므로, 그래프에서 숨기는 것은 예전 「코멘트 반영」 단추만.
     const repeat=panel.querySelector('[data-ai-comments-apply]:not([data-ai-send])');
     if(repeat) repeat.hidden=graph;
@@ -4240,15 +4190,7 @@ ${chatText}` : ''}`;
     tab.generated = generatedImages.map(taskItemCopy);
     taskViews.set(tab.id, { attachments, generatedImages, sourceSnapshot: tab.attachments, outputSnapshot: tab.generated });
     tab.conversationMessages = conversationMessages.map((message) => ({ ...message }));
-    tab.uiMessages = Array.from(log.querySelectorAll(".ai-msg:not([data-ai-transient])")).map((node) => {
-      // 11-19: 생성 탭의 진행 줄·결과 카드는 모양 정보(data-ai-chat)를 함께 남긴다.
-      let chat = null; try { chat = node.dataset.aiChat ? JSON.parse(node.dataset.aiChat) : null; } catch { chat = null; }
-      return {
-        text: chat ? "" : node.textContent || "",
-        kind: node.classList.contains("user") ? "user" : node.classList.contains("error") ? "error" : "assistant",
-        ...(chat ? { chat } : {}),
-      };
-    });
+    tab.uiMessages = chat.snapshot();
     tab.selectedCandidateId = selectedCandidateId;
     tab.labelPreviewIncluded = Object.fromEntries(generatedImages.filter(hasPreviewLabels)
       .map(item => [item.id, labelPreviewState(item).included !== false]));
@@ -4347,16 +4289,6 @@ ${chatText}` : ''}`;
     persistTasks();
   }
 
-  const syncTaskDeleteShortcutHints = () => {
-    for (const button of tabList?.querySelectorAll('.ai-task-tab') || []) {
-      const current = button.title || button.dataset.tip || '';
-      const base = current.replace(/\s*·\s*앱 삭제:.*$/, '').trim();
-      const next = `${base}${base ? ' · ' : ''}${taskDeleteShortcutHint()}`;
-      button.title = next;
-      if (button.dataset.tip) button.dataset.tip = next;
-    }
-  };
-
   const renderTaskTabs = () => {
     // 11-08: 다른 길(그래프 넘기기 등)로 작업 종류가 바뀌어도 창 제목·모양을 맞춘다.
     queueMicrotask(() => { try { syncSurfaceTitle(); } catch {} });
@@ -4371,114 +4303,26 @@ ${chatText}` : ''}`;
       .filter(page => page.meta?.examLink && page.meta.examRevisionId)
       .map(page => JSON.stringify([page.meta.examLink.tabId,page.meta.examLink.assetId])));
     const rows = [];
-    for (const id of taskRows.keys()) if (!taskTabs.has(id)) taskRows.delete(id);
     for (const tab of taskTabs.values()) {
       const timingSample = sampleGenerationTiming(restoreGenerationTiming(tab.generationTiming, { interruptRunning: false }), Date.now());
       if (timingSample.timing) tab.generationTiming = timingSample.timing;
       const timingText = taskTimingLabel(tab, timingSample.view);
       const linked = !!tab.examLink && confirmedExamLinks.has(JSON.stringify([tab.examLink.tabId,tab.examLink.assetId]));
       const pending = pendingResult(tab);
-      const values = [tab, tab.title, tab.workState, tab.id === activeTaskTabId, tab.attachments?.[0]?.data, tab.attachments?.length, Boolean(tab.referenceComposition), linked, timingText, taskDeleteShortcutHint(), pending, taskNeedsLabelReview(tab)];
-      const cached = taskRows.get(tab.id);
-      if (cached && values.every((value, index) => value === cached.values[index])) { rows.push(cached.row); continue; }
-      const button = document.createElement("div");
-      button.className = "ai-task-tab";
-      button.classList.toggle("is-exam-linked", linked);
-      button.dataset.tabId = tab.id;
-      // 앞 결과를 그대로 두고 끝난 작업은 실패 표시(빨간 ×) 대신 완료로 보인다(시간 줄 글과 같게). 다시 시도 단추는 workState로 그대로.
+      // 끝난 요청에서 앞 결과를 유지한 경우 실패 표시 대신 완료로 보인다.
       const endedPhase = requestStates.snapshot(tab.id)?.phase;
-      button.dataset.workState = taskNeedsLabelReview(tab) ? "review" : endedPhase === 'kept-previous' && tab.workState === 'failed' ? 'completed' : tab.workState || "idle";
-      const stateLabel = pending ? (tab.conversionKind === 'image-create' ? '생성 완료 · 새 결과' : '변환 완료 · 새 결과') : taskNeedsLabelReview(tab) ? '생성 완료 · 확인 사항'
+      const review = taskNeedsLabelReview(tab);
+      const workState = review ? 'review' : endedPhase === 'kept-previous' && tab.workState === 'failed' ? 'completed' : tab.workState || 'idle';
+      const stateLabel = pending ? (tab.conversionKind === 'image-create' ? '생성 완료 · 새 결과' : '변환 완료 · 새 결과') : review ? '생성 완료 · 확인 사항'
         : ['kept-previous', 'offline-wait', 'login-wait'].includes(endedPhase) ? requestPhaseLabel(endedPhase)
-        : { busy: "작업 중", interrupted: "작업 중단", completed: "작업 완료", failed: "작업 실패", idle: "대기" }[button.dataset.workState] || "대기";
-      button.title = `${tab.title} · ${stateLabel} · ${taskDeleteShortcutHint()}`;
-      if (["completed", "busy", "interrupted", "failed", "review"].includes(button.dataset.workState)) {
-        const check = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-        check.setAttribute("viewBox", "0 0 24 24");
-        check.setAttribute("width", "14");
-        check.setAttribute("height", "14");
-        check.setAttribute("aria-hidden", "true");
-        check.classList.add("ai-task-tab-status");
-        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        const iconPath = {
-          review: "M12 11v6 M12 7h.01 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0",
-          completed: "m20 6-11 11-5-5",
-          busy: "M12 8v4l3 2 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0",
-          interrupted: "M12 7v6 M12 17h.01 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0",
-          failed: "M12 8v4 M12 16h.01 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0",
-        };
-        path.setAttribute("d", iconPath[button.dataset.workState]);
-        path.setAttribute("fill", "none");
-        path.setAttribute("stroke", "currentColor");
-        path.setAttribute("stroke-width", "2");
-        path.setAttribute("stroke-linecap", "round");
-        path.setAttribute("stroke-linejoin", "round");
-        check.append(path);
-        button.append(check);
-      }
-      button.classList.toggle("is-on", tab.id === activeTaskTabId);
-      const selectTab = document.createElement('button');
-      selectTab.type = 'button';
-      selectTab.className = 'ai-task-tab-select';
-      selectTab.dataset.resultAttention = String(Boolean(pending));
-      selectTab.setAttribute('aria-pressed', String(tab.id === activeTaskTabId));
-      selectTab.setAttribute('aria-label', `${tab.title} · ${stateLabel}`);
-      const source = (tab.attachments || [])[0];
-      const thumbnailFrame = document.createElement('span');
-      thumbnailFrame.className = 'ai-task-tab-thumb-frame';
-      thumbnailFrame.setAttribute('aria-hidden', 'true');
-      if (source?.data) {
-        const thumbnail = document.createElement("img");
-        thumbnail.className = "ai-task-tab-thumb";
-        thumbnail.src = source.data;
-        thumbnail.alt = "";
-        thumbnailFrame.append(thumbnail);
-      }
-      selectTab.append(thumbnailFrame);
-      const copy = document.createElement("span");
-      copy.className = "ai-task-tab-copy";
-      const label = document.createElement("span");
-      label.className = "ai-task-tab-title";
-      label.textContent = tab.title;
-      label.title = tab.title;
-      copy.append(label);
-      const timingLabel = document.createElement("small");
-      timingLabel.className = "ai-task-tab-time";
-      timingLabel.textContent = timingText;
-      copy.append(timingLabel);
-      if (pending) {
-        const notice = document.createElement('small'); notice.className = 'ai-result-notice'; notice.textContent = '새 결과'; copy.append(notice);
-      }
-      if ((tab.attachments || []).length > 1 && !tab.referenceComposition) {
-        const warning = document.createElement("small");
-        warning.textContent = "연결 확인 필요";
-        copy.append(warning);
-      }
-      selectTab.append(copy);
-      button.append(selectTab);
-      selectTab.onclick = () => {
-        if (busy || tab.id === activeTaskTabId) return;
-        captureActiveTaskTab();
-        restoreTaskTab(tab.id);
-      };
-      // 작업 목록(js/ai-task-workspaces.js renderNavigation)이 썸네일이 바뀌었는지 이 열쇠로 견준다(outerHTML 대신).
-      button.aiThumbnailKey = source?.data || '';
-      taskRows.set(tab.id, { values, row: button });
-      rows.push(button);
+        : { busy: '작업 중', interrupted: '작업 중단', completed: '작업 완료', failed: '작업 실패', idle: '대기' }[workState] || '대기';
+      rows.push({
+        id: tab.id, title: tab.title, linked, state: workState, stateLabel, hint: taskDeleteShortcutHint(),
+        thumbnail: tab.attachments?.[0]?.data, timing: timingText, attention: Boolean(pending),
+        warning: tab.attachments?.length > 1 && !tab.referenceComposition,
+      });
     }
     navigationChanged(rows);
-    tabList.querySelector(':scope > .ai-task-add')?.remove();
-    if (panel.dataset.aiSharingMode !== 'view') {
-      const addTask = document.createElement('button');
-      addTask.type = 'button';
-      addTask.className = 'ai-task-tab ai-task-add';
-      addTask.dataset.aiTaskAdd = '';
-      addTask.textContent = isGraphWorkflow(conversionKind) ? '＋ 그래프 추가' : '＋ 이미지 추가';
-      addTask.title = `${isGraphWorkflow(conversionKind) ? '그래프 작업대에 새 그래프를 추가합니다' : '이미지를 추가할 새 이미지 작업대를 엽니다'} · ${keyLabel('Ctrl+N')}`;
-      addTask.disabled = false;
-      addTask.onclick = () => { newWorkspace(); };
-      tabList.append(addTask);
-    }
   };
 
   const resetVisualLists = () => {
@@ -4628,15 +4472,12 @@ ${chatText}` : ''}`;
     compactSettings?.sync();
     if (preciseRestoreCheckbox) { preciseRestoreCheckbox.checked = tab.preciseRestore === true && imageKindSelect?.value === 'general'; preciseRestoreCheckbox.disabled = imageKindSelect?.value !== 'general'; }
     input.value = tab.input || "";
-    log.replaceChildren();
-    for (const message of tab.uiMessages || []) message.chat ? addChatEntry(message.chat) : addLog(message.text, message.kind);
-    if (!log.children.length) {
-      const emptyLog = document.createElement("p");
-      emptyLog.className = "ai-log-empty";
-      emptyLog.dataset.aiLogEmpty = "";
-      emptyLog.textContent = "필요한 것을 말하거나 아래 단추를 바로 누르세요."; // 11-11: 네 작업 공통 안내
-      log.appendChild(emptyLog);
-    }
+    thinkingKey = tokenFooterKey = undefined;
+    createCompareNote = null;
+    chat.restore(() => {
+      for (const message of tab.uiMessages || []) message.chat ? addChatEntry(message.chat) : addLog(message.text, message.kind);
+    });
+    scrollLog();
     resetVisualLists();
     for (const item of generatedImages) if (hasPreviewLabels(item)) {
       labelPreviewState(item).included = tab.labelPreviewIncluded?.[item.id] !== false;
@@ -5847,54 +5688,32 @@ ${chatText}` : ''}`;
   let createLabelMode = 'embedded';
   let createComposeMode = 'auto'; // 'auto' = 결과가 있으면 고치기, 'new' = 「새로 그리기」 칩을 눌러 새 그림
   let createDrawScope = 'after-result'; // V5: 'after-result' = 결과 뒤 대화만(기본), 'all' = 「처음부터 다시 그리기」(새 대화 뒤 전체)
-  const NEW_CHAT_DIVIDER = '여기부터 새 대화 · 위 대화는 그림에 쓰지 않아요';
   let resetPicked = false; // V5: 「새 대화」 뒤 결과를 다시 골랐다 → 그리기 단추가 다시 「이 그림 고치기」
-  let createStatusBlock = null; // { node, rows, startedAt, timer, kind }
+  let createStatusBlock = null; // { key, rows, startedAt, timer, kind }
   let createCompareNote = null;
   let createSyncQueued = false;
 
   // --- 대화 기록(태그 4·9·11·13·19) ---
-  const chatEntryNode = (entry) => {
-    const node = document.createElement('div');
-    node.className = `ai-msg ${entry.type === 'result' ? 'result' : entry.type === 'status' ? 'status' : entry.type === 'chips' ? 'assistant chips' : entry.type === 'divider' ? 'divider' : 'assistant'}`;
-    node.dataset.aiChat = JSON.stringify(entry);
-    return node;
-  };
+  const chatFormat = { result: describeChatResult, status: statusRowText, clock: clockText };
   function addChatEntry(entry) {
     if (!entry || !['result', 'status', 'chips', 'divider'].includes(entry.type)) return null;
     hideChatThinking();
-    log.querySelector('[data-ai-log-empty]')?.remove();
-    const node = chatEntryNode(entry);
-    log.appendChild(node);
-    if (entry.type === 'result') renderChatResult(node);
-    else if (entry.type === 'chips') renderChatChips(node, entry);
-    else if (entry.type === 'divider') { const label = document.createElement('span'); label.textContent = NEW_CHAT_DIVIDER; node.replaceChildren(label); node.setAttribute('role', 'separator'); }
-    else renderStatusBlock(node, entry.rows || [], entry.elapsedMs, false);
-    log.scrollTop = log.scrollHeight;
-    return node;
+    chat.sync(busy);
+    const key = chat.entry(entry, chatFormat);
+    scrollLog();
+    return key;
   }
   // V5: 결과 카드 + 기록 안 「여기서 결과가 나왔다」 표시(다음 그리기는 이 뒤 대화만 읽는다).
   function addResultEntry(item) {
-    const node = addChatEntry({ type: 'result', id: item.id });
+    const key = addChatEntry({ type: 'result', id: item.id });
     recordConversationMark({ role: RESULT_MARK, id: item.id, name: item.name || '' });
-    return node;
+    return key;
   }
   // CHATFIX(11-20): 대화 안 다음 할 일 칩(「이대로 그리기」·「다시 그리기」·「한 번 더 고치기」·「말 바꿔 다시 적기」).
   // 칩마다 다시 실행할 내용(payload)을 함께 저장해, 작업을 바꿨다 돌아와도 같은 일을 한다.
-  function renderChatChips(node, entry) {
-    const row = document.createElement('div'); row.className = 'ai-chat-chips';
-    for (const chip of entry.chips || []) {
-      const button = document.createElement('button'); button.type = 'button'; button.className = `ai-chat-chip${chip.strong ? ' is-strong' : ''}`;
-      button.dataset.aiChip = chip.id; button.dataset.aiFlowChip = '';
-      if (chip.payload) button.dataset.aiChipPayload = JSON.stringify(chip.payload);
-      button.textContent = chip.label; button.title = chip.title || chip.label; button.disabled = busy;
-      row.append(button);
-    }
-    node.replaceChildren(row);
-  }
   function addFlowChips(chips) {
     // 같은 종류의 앞 칩 줄은 지운다 — 다음 할 일은 마지막 한 줄만.
-    log.querySelectorAll('.ai-msg.chips').forEach(node => node.remove());
+    chat.clear('chips');
     return addChatEntry({ type: 'chips', chips });
   }
   // 12-07(시안 대조끄기-보강): 변환 결과 뒤 칩 — 「과학 관계 보강」(교과서·사진 길만, 누를 때만 원본 대조 + 빠진 곳 다시 그리기)과
@@ -5906,52 +5725,25 @@ ${chatText}` : ''}`;
     chips.push({ id: 'convert-style', label: '화풍 바꾸기 ▾', title: '원본을 처음부터 다른 화풍으로 다시 그립니다', payload: { kind } });
     addFlowChips(chips);
   }
-  function toggleConvertStyleMenu(chip, kind) {
-    const row = chip.closest('.ai-chat-chips');
-    const open = row?.querySelector('.ai-convert-style-menu');
-    if (open) { open.remove(); chip.setAttribute('aria-expanded', 'false'); return; }
-    const menu = document.createElement('div'); menu.className = 'ai-convert-style-menu'; menu.setAttribute('role', 'menu');
-    for (const [id, target, label, note] of [['convert-style-line', 'general', '시험지 선화로', '물체만 깔끔한 흑백 선화(교과서 길)'], ['convert-style-photo', 'exam', '실사 느낌으로', '사진의 질감·명암을 살린 흑백(기출 길) · 30~40초']]) {
-      const item = document.createElement('button'); item.type = 'button'; item.setAttribute('role', 'menuitem');
-      item.dataset.aiChip = id; item.dataset.aiFlowChip = '';
-      const current = kind === target;
-      item.disabled = current || busy; item.classList.toggle('is-current', current);
-      const name = document.createElement('span'); name.textContent = `${current ? '✓ ' : ''}${label}`;
-      const small = document.createElement('small'); small.textContent = current ? `지금 그림 · ${note}` : note;
-      item.append(name, small); menu.append(item);
-    }
-    row.append(menu); chip.setAttribute('aria-expanded', 'true');
-  }
   function redrawConvertWithKind(target) {
     if (!imageKindSelect) return;
     if (imageKindSelect.value !== target) { imageKindSelect.value = target; imageKindSelect.dispatchEvent(new Event('change', { bubbles: true })); }
     void submit('image', { bypassCache: true, regenerate: true });
   }
-  function renderStatusBlock(node, rows, elapsedMs, live) {
-    const list = document.createElement('ul'); list.className = 'ai-status-rows';
-    rows.forEach((row, index) => {
-      const li = document.createElement('li'); li.className = `ai-status-row is-${row.state === 'current' && live ? 'current' : 'done'}`;
-      const mark = document.createElement('i'); mark.setAttribute('aria-hidden', 'true');
-      const text = document.createElement('span'); text.textContent = statusRowText(live ? row : { ...row, state: 'done' });
-      li.append(mark, text);
-      if (index === rows.length - 1 && Number.isFinite(elapsedMs)) { const time = document.createElement('time'); time.textContent = clockText(elapsedMs); li.append(time); }
-      list.append(li);
-    });
-    node.replaceChildren(list);
-  }
   function startStatusBlock(kind, firstPhase = null) {
     finishStatusBlock();
     // 앞 차례의 끝난 진행 줄은 지운다 — 대화에는 말과 결과 카드만 차례로 남는다(시안 ④).
-    log.querySelectorAll('.ai-msg.status').forEach(node => node.remove());
+    chat.clear('status');
     const rows = firstPhase ? advanceStatusRows([], firstPhase) : [];
-    const node = chatEntryNode({ type: 'status', rows });
-    log.querySelector('[data-ai-log-empty]')?.remove();
-    log.appendChild(node);
-    const block = createStatusBlock = { node, rows, startedAt: Date.now(), kind, timer: null };
-    const paint = () => { if (createStatusBlock === block) { renderStatusBlock(node, block.rows, Date.now() - block.startedAt, true); node.dataset.aiChat = JSON.stringify({ type: 'status', rows: block.rows, elapsedMs: Date.now() - block.startedAt }); } };
+    const block = createStatusBlock = { rows, startedAt: Date.now(), kind, timer: null };
+    const paint = () => {
+      if (createStatusBlock !== block) return;
+      const entry = { type: 'status', rows: block.rows, elapsedMs: Date.now() - block.startedAt };
+      block.key = chat.entry(entry, chatFormat, true, block.key);
+    };
     block.paint = paint; paint();
     block.timer = setInterval(paint, 1000);
-    log.scrollTop = log.scrollHeight;
+    scrollLog();
     return block;
   }
   function statusPhase(phase, text) {
@@ -5959,16 +5751,15 @@ ${chatText}` : ''}`;
     const next = advanceStatusRows(block.rows, phase, { text });
     if (next === block.rows) return;
     block.rows = next; block.paint();
-    log.scrollTop = log.scrollHeight;
+    scrollLog();
   }
   function finishStatusBlock({ remove = false } = {}) {
     const block = createStatusBlock; if (!block) return;
     clearInterval(block.timer); createStatusBlock = null;
-    if (remove || !block.rows.length) { block.node.remove(); return; }
+    if (remove || !block.rows.length) { chat.remove(block.key); return; }
     block.rows = settleStatusRows(block.rows);
     const elapsedMs = Date.now() - block.startedAt;
-    renderStatusBlock(block.node, block.rows, elapsedMs, false);
-    block.node.dataset.aiChat = JSON.stringify({ type: 'status', rows: block.rows, elapsedMs });
+    chat.entry({ type: 'status', rows: block.rows, elapsedMs }, chatFormat, false, block.key);
   }
   disposalCallbacks.push(() => { if (createStatusBlock) clearInterval(createStatusBlock.timer); });
 
@@ -5984,160 +5775,43 @@ ${chatText}` : ''}`;
     }
     return null;
   };
-  function renderChatResult(node) {
-    let entry; try { entry = JSON.parse(node.dataset.aiChat || '{}'); } catch { entry = {}; }
-    const item = generatedImages.find(candidate => candidate.id === entry.id);
-    const card = document.createElement('div'); card.className = 'ai-chat-result';
-    if (!item) { card.classList.add('is-gone'); card.textContent = '지운 결과'; node.replaceChildren(card); return; }
+  function describeChatResult(id) {
+    const item = generatedImages.find(candidate => candidate.id === id);
+    if (!item) return;
     const viewing = item.id === (selectedOutputItem()?.id);
     const compare = createCompareState();
     const side = compare ? (compare.leftId === item.id ? 'left' : compare.rightId === item.id ? 'right' : null) : null;
-    card.classList.toggle('is-viewing', viewing);
-    card.classList.toggle('is-compared', Boolean(side));
-    const open = document.createElement('button'); open.type = 'button'; open.className = 'ai-chat-result-open'; open.dataset.aiChatOpen = item.id;
-    open.title = viewing ? '지금 보는 결과' : `${item.name || '결과'}로 보기`;
-    const thumb = document.createElement('img'); thumb.alt = ''; thumb.src = item.outputImage?.src || item.data; thumb.draggable = false;
-    const meta = document.createElement('span'); meta.className = 'ai-chat-result-meta';
-    const name = document.createElement('b'); name.textContent = item.name || '생성 결과';
-    const sub = document.createElement('small'); sub.textContent = resultSubline(item, generatedImages);
-    meta.append(name, sub); open.append(thumb, meta);
-    card.append(open);
-    if (side) { const badge = document.createElement('span'); badge.className = 'ai-chat-badge is-side'; badge.textContent = side === 'left' ? '왼쪽' : '오른쪽'; card.append(badge); }
-    else if (viewing) { const badge = document.createElement('span'); badge.className = 'ai-chat-badge'; badge.textContent = '보는 중'; card.append(badge); }
-    else if (generatedImages.length > 1) {
-      const compareButton = document.createElement('button'); compareButton.type = 'button'; compareButton.className = 'ai-chat-badge ai-chat-compare';
-      compareButton.dataset.aiChatCompare = item.id; compareButton.textContent = '비교';
-      compareButton.title = `${item.name || '이 결과'}를 왼쪽에, 보는 결과를 오른쪽에 두고 비교합니다`;
-      card.append(compareButton);
-    }
     const chips = resultChips(item, { viewing, items: generatedImages, comparing: Boolean(compare), side, labelsOn: labelPreviewState(item).included !== false, canLabel: !item.labelPlan?.labels?.length });
-    if (chips.length) {
-      const row = document.createElement('div'); row.className = 'ai-chat-chips';
-      for (const chip of chips) {
-        const button = document.createElement('button'); button.type = 'button'; button.className = `ai-chat-chip${chip.strong ? ' is-strong' : ''}`;
-        button.dataset.aiChip = chip.id; button.dataset.aiChipFor = item.id;
-        if (chip.target) button.dataset.aiChipTarget = chip.target;
-        if (chip.text) button.dataset.aiChipText = chip.text;
-        button.textContent = chip.label;
-        button.disabled = busy && chip.kind !== 'fill';
-        button.title = chip.kind === 'fill' ? '입력칸에 말을 넣습니다 · 고친 뒤 실행하세요' : chip.label;
-        row.append(button);
-      }
-      card.append(row);
-    }
-    node.replaceChildren(card);
+    return {
+      id, viewing, side, chips, name: item.name, src: item.outputImage?.src || item.data,
+      subline: resultSubline(item, generatedImages), comparable: generatedImages.length > 1,
+    };
   }
-  const refreshChatResults = () => log.querySelectorAll('.ai-msg.result').forEach(renderChatResult);
-  function addChatNote(text, { transient = false } = {}) {
-    const node = addLog(text);
-    if (node && transient) node.dataset.aiTransient = '';
-    return node;
-  }
+  function addChatNote(text) { return addLog(text); }
   function setCompareNote(text) {
-    createCompareNote?.remove(); createCompareNote = null;
-    if (text) { createCompareNote = addChatNote(text, { transient: true }); }
+    if (createCompareNote) chat.remove(createCompareNote.key);
+    createCompareNote = text ? { key: addLog(text, 'assistant', true), text } : null;
   }
 
   // --- 화면 바꾸기(태그 1·2·3·17·18·20·21·22) ---
-  let createDom = null;
-  function ensureCreateDom() {
-    if (createDom) return createDom;
-    const dock = panel.querySelector('.ai-dock');
-    const composer = panel.querySelector('.ai-chat-composer');
-    const frame = document.createElement('div'); frame.className = 'ai-composer-frame'; frame.setAttribute('aria-hidden', 'true');
-    const clip = document.createElement('button'); clip.type = 'button'; clip.className = 'ai-create-clip'; clip.dataset.aiCreateClip = '';
-    clip.setAttribute('aria-haspopup', 'menu'); clip.setAttribute('aria-label', '레퍼런스 추가');
-    clip.title = `레퍼런스 추가 (라이브러리 ${keyLabel('Ctrl+Shift+L').replace('Ctrl+Shift+', '⇧⌘').replace(/^⇧⌘/, isMacKeys() ? '⇧⌘' : 'Ctrl+Shift+')} · 파일 ${keyLabel('Ctrl+O')})`;
-    clip.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20.5 11.5-8.2 8.2a5.2 5.2 0 0 1-7.4-7.4l8.6-8.6a3.5 3.5 0 0 1 5 5l-8.6 8.5a1.8 1.8 0 0 1-2.5-2.5l7.9-7.9"/></svg>';
-    const hint = document.createElement('span'); hint.className = 'ai-create-hint'; hint.dataset.aiCreateHint = '';
-    const more = document.createElement('button'); more.type = 'button'; more.className = 'ai-create-more'; more.dataset.aiCreateMore = '';
-    more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false'); more.setAttribute('aria-label', '다른 그리기'); more.title = '다른 그리기 · 이 그림 고치기 / 새로 그리기 / 처음부터 다시 그리기 / 새 대화';
-    more.innerHTML = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-    const moreMenu = document.createElement('div'); moreMenu.className = 'ai-create-menu ai-create-more-menu'; moreMenu.setAttribute('role', 'menu'); moreMenu.hidden = true;
-    // CHATFIX(시안 대화생성분리 안 1 · 태그 10): 「묻기만」은 Enter(대화 보내기)로 옮겨 메뉴에서 뺐다.
-    // V5(시안 대화창v5 태그 9): 이 그림 고치기 / 새로 그리기(결과 N 뒤 대화로) / 처음부터 다시 그리기(대화 전체로) / ─ / 새 대화.
-    moreMenu.innerHTML = `<button type="button" role="menuitem" data-ai-create-edit>이 그림 고치기 <kbd>${isMacKeys() ? '⌘Enter' : 'Ctrl+Enter'}</kbd></button>`
-      + '<button type="button" role="menuitem" data-ai-create-new>새로 그리기 <small data-ai-create-new-note>결과 뒤 대화로</small></button>'
-      + '<button type="button" role="menuitem" data-ai-create-all>처음부터 다시 그리기 <small>대화 전체로</small></button>'
-      + '<hr aria-hidden="true">'
-      + '<button type="button" role="menuitem" data-ai-create-reset>새 대화 <small>대화를 비우고 결과는 남김</small></button>';
-    // V5(태그 1·3): 입력칸 밖 「미리 말하는 줄」은 없앴다 — 같은 말은 그리기 단추 설명(title)과 「그릴 내용」 글로.
-    dock?.prepend(frame);
-    const labelOptions = document.createElement('fieldset');
-    labelOptions.className = 'ai-create-label-options';
-    labelOptions.hidden = true;
-    labelOptions.innerHTML = `<legend>라벨 방식</legend>
-      <span class="ai-create-label-name" aria-hidden="true">라벨</span>
-      <div class="ai-create-label-choice">
-        <label title="라벨 없이 그림만 그립니다"><input type="radio" name="figure-label-mode-${clientScope || 'main'}" data-ai-figure-label-mode value="none"><span>없음</span></label>
-        <label title="라벨 글자를 그림에 함께 그립니다(기본)"><input type="radio" name="figure-label-mode-${clientScope || 'main'}" data-ai-figure-label-mode value="embedded" checked><span>그림 속 글자</span></label>
-        <label title="그림은 글자 없이 그리고 라벨을 따로 올려 바로 고칠 수 있게 합니다"><input type="radio" name="figure-label-mode-${clientScope || 'main'}" data-ai-figure-label-mode value="editable"><span>편집 라벨</span></label>
-      </div>
-      <span class="ai-create-label-note" data-ai-create-label-note hidden></span>`;
-    labelOptions.addEventListener('change', event => {
-      // 11-25 밤샘 검수: 단추 이름이 모든 작업 공간에서 같아 새 작업 공간이 생기면 다른 공간의 선택 표시가 풀렸다 — 공간마다 이름을 나눈다.
-      if (event.target.matches('[data-ai-figure-label-mode]')) createLabelMode = event.target.value;
-    });
-    composer?.append(clip, hint, moreMenu);
-    (panel.querySelector('[data-ai-run-row]') || composer)?.append(more);
-    // 「＋ 레퍼런스」(결과 칸 머리줄) — 레퍼런스 0개인 생성 작업에서만(태그 2).
-    const addRef = document.createElement('button'); addRef.type = 'button'; addRef.className = 'ai-create-add-ref'; addRef.dataset.aiCreateAddRef = '';
-    addRef.setAttribute('aria-haspopup', 'menu'); addRef.textContent = '＋ 레퍼런스'; addRef.title = '레퍼런스 추가 · 파일·클립보드·자료 라이브러리';
-    panel.querySelector('.ai-result-pane .ai-result-tools')?.before(addRef);
-    const refMenu = document.createElement('div'); refMenu.className = 'ai-create-menu ai-create-ref-menu'; refMenu.setAttribute('role', 'menu'); refMenu.hidden = true;
-    refMenu.innerHTML = `<button type="button" role="menuitem" data-ai-create-ref="library">자료 라이브러리에서 <kbd>${isMacKeys() ? '⇧⌘L' : 'Ctrl+Shift+L'}</kbd></button><button type="button" role="menuitem" data-ai-create-ref="file">파일에서 <kbd>${keyLabel('Ctrl+O')}</kbd></button><button type="button" role="menuitem" data-ai-create-ref="clipboard">클립보드에서 <kbd>${keyLabel('Ctrl+V')}</kbd></button>`;
-    panel.querySelector('.ai-workbench')?.append(refMenu);
-    // 11-20 사용자 결정: 「참고한 기출 3장」 띠(태그 3)는 뺐다. 엔진은 안에서 계속 참고 그림을 쓴다.
-    const caption = panel.querySelector('.ai-conversation-caption');
-    const newChat = document.createElement('button'); newChat.type = 'button'; newChat.className = 'ai-create-newchat'; newChat.dataset.aiCreateNewchat = '';
-    newChat.title = '새 대화 · 대화를 끊고 새로 시작합니다(위 대화는 그림에 쓰지 않음, 결과는 그대로)';
-    newChat.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8.5v3.5a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V4A1.5 1.5 0 0 1 4 2.5h3.5"/><path d="m11.2 2.3 2.5 2.5-5.4 5.4-2.9.4.4-2.9z"/></svg>새 대화';
-    caption?.querySelector('strong')?.after(newChat);
-    // 11-27 사용자: 머리줄의 라벨 방식 자리가 어정쩡했다 — 새 그림의 선택이니 입력칸 아래 줄(클립 옆)에 둔다.
-    // 12-06 시안 54: 라벨 고르기는 입력 카드 밖, 실행 단추와 같은 줄(왼쪽 내보내기 줄과 같은 높이).
-    const runRowHere = panel.querySelector('[data-ai-run-row]');
-    if (runRowHere) runRowHere.prepend(labelOptions); else hint.after(labelOptions);
-    newChat.addEventListener('click', () => startNewChat());
-    const menus = [[clip, refMenu], [addRef, refMenu], [more, moreMenu]];
-    let menuAnchor = null;
-    const closeMenus = () => { for (const [button, menu] of menus) { if (!menu.hidden) menu.hidden = true; if (button.getAttribute('aria-expanded') !== 'false') button.setAttribute('aria-expanded', 'false'); } menuAnchor = null; };
-    const openMenu = (button, menu) => {
-      const was = !menu.hidden && menuAnchor === button;
-      closeMenus(); if (was) return;
-      menu.hidden = false; button.setAttribute('aria-expanded', 'true'); menuAnchor = button;
-      const box = button.getBoundingClientRect(), host = panel.querySelector('.ai-workbench').getBoundingClientRect();
-      if (menu === refMenu) {
-        menu.style.left = `${Math.max(8, Math.min(box.left - host.left, host.width - 240))}px`;
-        const below = button === addRef;
-        menu.style.top = below ? `${box.bottom - host.top + 4}px` : '';
-        menu.style.bottom = below ? '' : `${host.bottom - box.top + 6}px`;
-      }
-      menu.querySelector('button')?.focus();
-    };
-    clip.addEventListener('click', () => openMenu(clip, refMenu));
-    addRef.addEventListener('click', () => openMenu(addRef, refMenu));
-    more.addEventListener('click', () => openMenu(more, moreMenu));
-    refMenu.addEventListener('click', event => {
-      const action = event.target.closest('[data-ai-create-ref]')?.dataset.aiCreateRef; if (!action) return;
-      closeMenus();
-      if (busy) return;
-      if (action === 'file') { if (!file.disabled) file.click(); }
-      else if (action === 'clipboard') void pickFromClipboard({ together: true });
-      else referenceSearchButton?.click();
-    });
-    moreMenu.addEventListener('click', event => {
-      const editNow = event.target.closest('[data-ai-create-edit]'), fresh = event.target.closest('[data-ai-create-new]');
-      const all = event.target.closest('[data-ai-create-all]'), reset = event.target.closest('[data-ai-create-reset]');
-      closeMenus();
-      if (editNow) { createComposeMode = 'auto'; createDrawScope = 'after-result'; createGenerate(); }
-      if (fresh) startNewDrawingCompose();
-      if (all) startNewDrawingCompose({ scope: 'all' });
-      if (reset) startNewChat();
-    });
-    document.addEventListener('pointerdown', event => { if (menuAnchor && !event.target.closest('.ai-create-menu, [data-ai-create-clip], [data-ai-create-add-ref], [data-ai-create-more]')) closeMenus(); }, { capture: true, signal: lifecycle.signal });
-    for (const [, menu] of menus) menu.addEventListener('keydown', event => {
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); const anchor = menuAnchor; closeMenus(); anchor?.focus(); }
-      if (['ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); const items = [...menu.querySelectorAll('button')]; const at = items.indexOf(document.activeElement); items[(at + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus(); }
+  let createComposer = null;
+  function ensureCreateComposer() {
+    if (createComposer) return createComposer;
+    createComposer = mountAiComposer(panel, {
+      signal: lifecycle.signal, clientScope, mac: isMacKeys(), keyLabel,
+      label(mode) { createLabelMode = mode; },
+      reference(action) {
+        if (busy) return;
+        if (action === 'file') { if (!file.disabled) file.click(); }
+        else if (action === 'clipboard') void pickFromClipboard({ together: true });
+        else referenceSearchButton?.click();
+      },
+      draw(action) {
+        if (action === 'edit') { createComposeMode = 'auto'; createDrawScope = 'after-result'; createGenerate(); }
+        else if (action === 'new') startNewDrawingCompose();
+        else if (action === 'all') startNewDrawingCompose({ scope: 'all' });
+        else if (action === 'reset') startNewChat();
+      },
     });
     // GENSPEED 안 C(태그 6, 11-20 사용자 결정): 「글자 바꾸기 빠르게」 켬/끔 — 바꾸기 ▾ 메뉴 한 줄, 기본 끔, 저장값 5e.aiEngine.figureLocalReplace.
     const fastReplace = panel.querySelector('[data-ai-fast-replace-group]');
@@ -6159,8 +5833,7 @@ ${chatText}` : ''}`;
     log.addEventListener('click', onChatClick);
     // V5(태그 4·5): 대화 칸 폭 손잡이(420~820, 저장, 두 번 누르면 처음 폭)
     installChatWidth(panel, { signal: lifecycle.signal });
-    createDom = { frame, clip, hint, more, moreMenu, labelOptions, addRef, refMenu, newChat, closeMenus };
-    return createDom;
+    return createComposer;
   }
 
   // CHATFIX: 「새로 그리기」 = 대화(+ 입력칸 글)로 새 그림. 예전처럼 첫 결과의 요청(「지금 이미지를 생성중이야?」였음)을 입력칸에 넣지 않는다.
@@ -6173,19 +5846,20 @@ ${chatText}` : ''}`;
 
   // V5(시안 대화창v5 ⑤ · 태그 12·13·14): 「새 대화」 — 대화 맨 아래 구분 줄, 위 대화·결과 카드는 흐리게 남김(지우지 않음),
   // 결과는 결과 목록·작업 목록에 그대로, 그리기 단추는 「이미지 생성」으로. 대화 AI도 새 대화로 시작한다. 누른 직후 5초 「되돌리기」.
-  let newChatUndo = null; // { node, conversationId, timer }
+  let newChatUndo = null; // { conversationId, timer }
   function startNewChat() {
     if (busy) { setStatus('그리는 중이에요 · 끝난 뒤에 새 대화를 시작하세요.', 'warn'); return; }
     if (!conversationMessages.some(message => message.role === 'user' || message.role === 'assistant') || resetIsLast(conversationMessages)) return;
     clearNewChatUndo();
     recordConversationMark({ role: RESET_MARK });
-    const node = addChatEntry({ type: 'divider' });
+    addChatEntry({ type: 'divider' });
     const previousConversationId = conversationId;
     conversationId = null;
     try { localStorage.removeItem(`5e.aiConversationId${clientScope ? ":" + clientScope : ""}`); } catch { /* 다음 대화에서 새 스레드 */ }
     resetPicked = false; createComposeMode = 'auto'; createDrawScope = 'after-result';
-    log.querySelectorAll('.ai-msg.chips').forEach(chips => chips.remove()); // 앞 대화의 「이대로 그리기」 칩은 새 대화에 맞지 않는다
-    if (node) newChatUndo = { conversationId: previousConversationId, timer: setTimeout(clearNewChatUndo, 5000) };
+    chat.clear('chips'); // 앞 대화의 「이대로 그리기」 칩은 새 대화에 맞지 않는다
+    chat.undo(true);
+    newChatUndo = { conversationId: previousConversationId, timer: setTimeout(clearNewChatUndo, 5000) };
     chatInput.focus();
     captureActiveTaskTab(); persistTasks();
     scheduleCreateSync();
@@ -6193,35 +5867,20 @@ ${chatText}` : ''}`;
   function clearNewChatUndo() {
     if (!newChatUndo) return;
     clearTimeout(newChatUndo.timer); newChatUndo = null;
-    log.querySelectorAll('[data-ai-newchat-undo]').forEach(button => button.remove());
+    chat.undo(false);
   }
   function undoNewChat() {
     if (!newChatUndo) return;
     const { conversationId: kept } = newChatUndo; clearTimeout(newChatUndo.timer); newChatUndo = null;
     const at = conversationMessages.map(message => message.role).lastIndexOf(RESET_MARK);
     if (at >= 0) { conversationMessages = conversationMessages.filter((_, index) => index !== at); try { saveConversationMessages(); } catch { /* 화면에서만 */ } }
-    [...log.querySelectorAll(':scope > .ai-msg.divider')].at(-1)?.remove();
+    chat.removeDivider();
     if (kept && !conversationId) { conversationId = kept; try { localStorage.setItem(`5e.aiConversationId${clientScope ? ":" + clientScope : ""}`, kept); } catch { /* 화면에서만 */ } }
     captureActiveTaskTab(); persistTasks();
     scheduleCreateSync();
   }
-  // 마지막 구분 줄 위의 대화·결과 카드를 흐리게(시안 태그 12). 「되돌리기」는 누른 직후 5초 동안 마지막 구분 줄에만.
-  function dimBeforeReset() {
-    const nodes = [...log.querySelectorAll(':scope > .ai-msg')];
-    let last = -1;
-    nodes.forEach((node, index) => { if (node.classList.contains('divider')) last = index; });
-    nodes.forEach((node, index) => node.classList.toggle('is-before-reset', index < last));
-    const divider = last >= 0 ? nodes[last] : null;
-    log.querySelectorAll('[data-ai-newchat-undo]').forEach(button => { if (!newChatUndo || button.parentElement !== divider) button.remove(); });
-    if (newChatUndo && divider && !divider.querySelector('[data-ai-newchat-undo]')) {
-      const undo = document.createElement('button'); undo.type = 'button'; undo.dataset.aiNewchatUndo = ''; undo.textContent = '되돌리기';
-      undo.title = '새 대화를 취소하고 앞 대화를 이어 갑니다';
-      undo.addEventListener('click', () => undoNewChat());
-      divider.append(undo);
-    }
-  }
-
   function onChatClick(event) {
+    if (event.target.closest('[data-ai-newchat-undo]')) { undoNewChat(); return; }
     const open = event.target.closest('[data-ai-chat-open]');
     if (open) { selectCreateResult(open.dataset.aiChatOpen); return; }
     const compareTarget = event.target.closest('[data-ai-chat-compare]');
@@ -6261,7 +5920,7 @@ ${chatText}` : ''}`;
       // 좌우·상하 비교 중이면 그 보기를 그대로 두고 왼쪽(비교 대상)만 바꾼다.
       panel.aiWorkbench?.setCompareSource?.(leftId);
     } else openComparison({ leftId, rightId: right.id });
-    if (!busy) log.querySelectorAll('.ai-msg.status').forEach(node => node.remove());
+    if (!busy) chat.clear('status');
     scheduleCreateSync();
   }
   function closeResultCompare() {
@@ -6311,7 +5970,7 @@ ${chatText}` : ''}`;
     if (disposed) return;
     const on = isFigureCreate();
     panel.dataset.aiCreateUi = String(on);
-    const dom = ensureCreateDom();
+    const composer = ensureCreateComposer();
     // 12-04 시안 39(사용자 「생성 쪽만 창 생긴 게 다르다 · 생성에서는 왼쪽이 레퍼런스」): 생성도 변환처럼 언제나 두 칸 —
     // 왼쪽 「레퍼런스(선택 사항)」, 오른쪽 「결과」. 예전에는 레퍼런스가 없으면 결과 한 칸만 크게 보이고 대화 칸이 넓어져 변환과 틀이 달랐다.
     const resultOnly = false;
@@ -6320,7 +5979,7 @@ ${chatText}` : ''}`;
     // 11-27 사용자: 변환에서도 결과가 있으면 「AI와 대화 / 직접 편집」을 고르고 생성 화면과 같은 직접 편집 도구를 쓴다.
     // 11-29: 내보내기 줄(결과 칸 아래)은 결과·작업 종류와 따로 — 결과 전에도, 그래프에서도 같은 자리(쓸 수 없는 단추는 흐리게).
     syncResultWorkspace?.((on || conversionKind === 'image') && Boolean(selectedOutputItem()), busy || panel.dataset.aiSharingMode === 'view', on || conversionKind === 'image', AI_WORKFLOW_KINDS.includes(conversionKind));
-    if (!on) { if (!dom.labelOptions.hidden) dom.labelOptions.hidden = true; dom.closeMenus(); setCompareNote(null); return; }
+    if (!on) { composer.update(null); setCompareNote(null); chat.sync(busy); return; }
     ensureVersionDescriber();
     const item = selectedOutputItem();
     // 실행 단추(태그 6·22): 그리는 중 = 멈추기, 결과가 있으면 「이 그림 고치기」, 없으면(또는 「새 대화」 뒤) 「이미지 생성」.
@@ -6333,13 +5992,6 @@ ${chatText}` : ''}`;
     const labelReason = labelRoute.use ? '' : labelRoute.reason === 'user-references' ? '레퍼런스가 있으면 라벨은 그림 속 글자로 그립니다'
       : labelRoute.reason === 'web' ? '웹에서는 라벨을 그림 속 글자로 그립니다' : '라벨은 그림 속 글자로 그립니다';
     const hideLabelOptions = panel.dataset.aiSharingMode === 'view';
-    if (!running && dom.labelOptions.hidden !== hideLabelOptions) dom.labelOptions.hidden = hideLabelOptions;
-    const labelChoice = dom.labelOptions.querySelector('.ai-create-label-choice'), labelNote = dom.labelOptions.querySelector('[data-ai-create-label-note]');
-    if (labelChoice && labelChoice.hidden !== Boolean(labelReason)) labelChoice.hidden = Boolean(labelReason);
-    if (labelNote) { if (labelNote.textContent !== labelReason) labelNote.textContent = labelReason; if (labelNote.hidden !== !labelReason) labelNote.hidden = !labelReason; }
-    const labelName = dom.labelOptions.querySelector('.ai-create-label-name'), labelText = editing ? '다음 그림 라벨' : '라벨';
-    if (labelName && labelName.textContent !== labelText) labelName.textContent = labelText;
-    if (dom.labelOptions.disabled !== (busy || running)) dom.labelOptions.disabled = busy || running;
     // 입력칸 안 A(11-21): 대화 답을 기다릴 때와 그릴 때 멈추기를 나눠 보인다(대화 중 멈추기를 그리기 멈추기로 알고 누르던 일).
     const stopLabel = currentTurnType === 'chat' ? '대화 멈추기' : '그리기 멈추기';
     const label = { stop: stopLabel, edit: '이 그림 고치기', fresh: '새로 그리기', all: '처음부터 다시 그리기', new: '이미지 생성' }[mode];
@@ -6358,21 +6010,16 @@ ${chatText}` : ''}`;
     sendButton.removeAttribute('data-tip');
     const resetNote = !running && !editing && gathered?.reset && !gathered?.after && gathered.count > 0 ? `새 대화 ${gathered.count}개로` : '';
     const hintText = composerHint({ mod: modKey, action: running ? (item ? '이 그림 고치기' : '이미지 생성') : label, note: resetNote });
-    if (dom.hint.textContent !== hintText) dom.hint.textContent = hintText;
     chatButton.title = `대화 보내기 · Enter (그림은 그리지 않음) · ${shiftEnterLabel()} 줄바꿈`; chatButton.setAttribute('aria-label', '대화 보내기');
-    dom.more.hidden = !item;
-    dom.more.disabled = busy;
     // ▾ 메뉴 「새로 그리기」 옆 작은 글: 「결과 3 뒤 대화로」 / 「새 대화로」
-    const newNote = dom.moreMenu.querySelector('[data-ai-create-new-note]');
     const newNoteText = lastResult?.name ? `${lastResult.name.replace(/^생성 /, '')} 뒤 대화로` : resetIsLast(conversationMessages) ? '새 대화로' : '대화로';
-    if (newNote && newNote.textContent !== newNoteText) newNote.textContent = newNoteText;
     // 「새 대화」: 끊을 대화가 있고, 이미 막 끊은 게 아닐 때만
     const canReset = !busy && conversationMessages.some(message => message.role === 'user' || message.role === 'assistant') && !resetIsLast(conversationMessages);
-    dom.newChat.disabled = !canReset;
-    const resetItem = dom.moreMenu.querySelector('[data-ai-create-reset]'); if (resetItem) resetItem.disabled = !canReset;
-    dimBeforeReset();
-    log.querySelectorAll('.ai-msg.chips button').forEach(button => { button.disabled = busy; });
-    dom.clip.disabled = busy;
+    composer.update({
+      running, editing, busy, hideLabels: hideLabelOptions, labelReason,
+      hint: hintText, newNote: newNoteText, canReset, hasResult: Boolean(item),
+      showReference: resultOnly && panel.dataset.aiLayout === 'result' && !comparison,
+    });
     const placeholder = running ? '그리는 동안 덧붙일 말을 적어 두세요'
       : item?.meta?.ui?.kind === 'label' && editing ? '라벨을 고치거나 더 말하세요'
       : editing ? '이 그림에 대해 이야기하거나, 고칠 곳을 적고 「이 그림 고치기」'
@@ -6380,8 +6027,6 @@ ${chatText}` : ''}`;
       : mode === 'all' ? '덧붙일 말을 적고 「처음부터 다시 그리기」 · 비워 두면 대화 전체로 그립니다' : '그림에 대해 AI와 이야기하세요 · 그리기는 「이미지 생성」';
     if (chatInput.placeholder !== placeholder) chatInput.placeholder = placeholder;
     chatInput.disabled = false;
-    // 「＋ 레퍼런스」(태그 2)·결과 칸 왼쪽 이름(태그 24)
-    dom.addRef.hidden = !resultOnly || panel.dataset.aiLayout !== 'result' || Boolean(comparison);
     // 비교 안내(태그 23·25): 지금 비교 상태를 한 줄로. 비교가 끝나면 지운다.
     const compareNow = createCompareState();
     if (compareNow) {
@@ -6389,14 +6034,13 @@ ${chatText}` : ''}`;
       const pair = `${left?.name || '왼쪽 결과'}(왼쪽)와 ${right?.name || '오른쪽 결과'}(오른쪽)`;
       const note = compareNow.mode === 'slider' ? `${pair}를 겹쳐 보고 있어요. 경계를 끌어 보세요. 다른 결과의 「비교」를 누르면 왼쪽이 그 결과로 바뀝니다.`
         : `${pair}를 나란히 보고 있어요. 다른 결과의 「비교」를 누르면 왼쪽이 그 결과로 바뀝니다.`;
-      if (createCompareNote?.textContent !== note) setCompareNote(note);
+      if (createCompareNote?.text !== note) setCompareNote(note);
     } else if (createCompareNote) setCompareNote(null);
-    dom.addRef.disabled = busy;
     const leftTitle = panel.querySelector('.ai-original-pane .ai-pane-metadata > strong');
     // 12-04 시안 39: 생성도 늘 두 칸 — 결과끼리 비교하는 동안만 왼쪽 이름이 「비교 대상」, 그 밖에는 「레퍼런스」.
     const leftName = resultOnly || compareNow ? '비교 대상' : '레퍼런스';
     if (leftTitle && leftTitle.textContent !== leftName) leftTitle.textContent = leftName;
-    refreshChatResults();
+    chat.sync(busy, describeChatResult);
   }
 
   // --- 대화 보내기 · 이미지 생성(CHATFIX, 시안 대화생성분리 안 B · 안 1) ---
@@ -6472,7 +6116,7 @@ ${chatText}` : ''}`;
         void submit('image', { bypassCache: true, regenerate: true, convertCheck: true, checkFirst: item.verifiedCandidateData || item.data });
         return;
       }
-      case 'convert-style': toggleConvertStyleMenu(chip, payload?.kind === 'exam' ? 'exam' : 'general'); return;
+      case 'convert-style': return; // 메뉴 열기는 대화 컴포넌트가 맡는다.
       case 'convert-style-line': redrawConvertWithKind('general'); return;
       case 'convert-style-photo': redrawConvertWithKind('exam'); return;
       case 'draw-now': {
@@ -7672,7 +7316,7 @@ ${chatText}` : ''}`;
     currentImageEventKeys = new Map();
     serverTurnFinished = false;
     previewPending = false;
-    tokenFooterNode = null;
+    tokenFooterKey = undefined;
     currentTurnStartedAt = Date.now();
     if (type === "chat" && chatInput) chatInput.value = "";
     if (whiteRun) {
@@ -8661,7 +8305,7 @@ ${chatText}` : ''}`;
         }
         return result;
       },
-      remove: async tab => { taskTabs.delete(tab.id); taskViews.delete(tab.id); taskRows.delete(tab.id); requestStates.forget(tab.id); },
+      remove: async tab => { taskTabs.delete(tab.id); taskViews.delete(tab.id); requestStates.forget(tab.id); },
     });
     if (!result.confirmed) return result;
     if (!taskTabs.size) {
@@ -8678,17 +8322,14 @@ ${chatText}` : ''}`;
     await taskPersistence.flush();
     return result;
   }
-  panel.querySelector('[data-ai-tab-select-all]')?.addEventListener('click', () => {
-    if (panel.dataset.aiSharingMode !== 'view') void selectCollection?.();
-  }, { signal: lifecycle.signal });
-  tabClearButton?.addEventListener('click', async () => {
+  async function clearSelectedTasks() {
     const confirm = count => scopedDialog(`작업 ${count}개를 삭제할까요?`, '원본 파일은 지우지 않습니다. 지운 작업은 되돌릴 수 없습니다.', { accept: '삭제', defaultAccept: true, tone: 'danger', icon: 'trash' });
     const result = await (clearCollection ? clearCollection(confirm) : clearTasks(confirm, []));
     if (!result?.confirmed) return;
     setStatus(result.retainedIds.length
       ? `${result.removedIds.length}개 정리 · ${result.retainedIds.length}개 취소 확인 필요`
       : `${result.removedIds.length}개 작업을 정리했습니다.`, result.retainedIds.length ? 'warn' : 'ok');
-  });
+  }
   let sourceReadEpoch = 0;
   const sourceReadContext = () => ({
     taskId: activeTaskTabId, task: taskTabs.get(activeTaskTabId),
@@ -10090,7 +9731,7 @@ ${chatText}` : ''}`;
   });
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')void taskPersistence.flush();},{signal:lifecycle.signal});
   window.addEventListener('pagehide',()=>{void taskPersistence.flush();},{signal:lifecycle.signal});
-  window.addEventListener('5e:shortcut-platform-change', syncTaskDeleteShortcutHints,{signal:lifecycle.signal});
+  window.addEventListener('5e:shortcut-platform-change', renderTaskTabs,{signal:lifecycle.signal});
   window.addEventListener('5e:shortcut-platform-change', syncSourceShortcutHints,{signal:lifecycle.signal});
   window.addEventListener('5e:view-mode-change', () => {
     syncLiteModeUi(); refreshOutputPreviews(); restartSelectedAutomaticSeparation('view-mode-changed');
@@ -10281,7 +9922,7 @@ ${chatText}` : ''}`;
     if (stopFirst && running()) await interruptCurrentTask();
     if (running()) { setStatus('작업을 멈추지 못해 삭제하지 않았습니다. 잠시 뒤 다시 눌러 주세요.', 'warn'); return; }
     captureActiveTaskTab();
-    taskTabs.delete(id); taskViews.delete(id); taskRows.delete(id); requestStates.forget(id);
+    taskTabs.delete(id); taskViews.delete(id); requestStates.forget(id);
     if (!taskTabs.size) {
       restoreTaskTab(null); await taskPersistence.checkpoint(); workspaceEmpty(); return;
     }
@@ -10352,7 +9993,7 @@ ${chatText}` : ''}`;
       if (busy || preflightRun || input.value.trim() || !AI_WORKFLOW_KINDS.includes(kind)
         || [...taskTabs.values()].some(tab=>tab.attachments?.length || tab.generated?.length || tab.conversationMessages?.length || tab.input?.trim())) return false;
       if (discardEmptyTask) {
-        taskTabs.clear();taskViews.clear();taskRows.clear();restoreTaskTab(null);
+        taskTabs.clear();taskViews.clear();restoreTaskTab(null);
       } else for (const tab of taskTabs.values()) {
         tab.conversionKind=kind;
         if(kind === 'image-create') tab.examBriefProfile=EXAM_BRIEF_PROFILE;
@@ -10364,7 +10005,7 @@ ${chatText}` : ''}`;
     batchOwner, ownsBatchOwner: owner => taskTabs.has(owner.taskId)&&sameBatchOwner(batchOwner(owner.taskId),owner), captureBatchTask,
     // 여러 작업 실행 전 가벼운 확인: 원본(입력 그림)이 있는지. 글로 만드는 작업(시험지 그림 요청)은 원본이 필요 없다(I6, 10-25).
     taskHasSource: id => { const tab=taskTabs.get(id); return !!tab && (isExamBrief(tab) || (tab.attachments||[]).some(isInputReference) || (tab.generated||[]).length>0); },preflightBatch,modelsReady:()=>modelsLoaded,ensureModels:async()=>{ if (!modelsLoaded) await loadModels(); },runBatch:runWorkspaceBatch,commitBatch,interruptBatch,
-    open, close, attachReference, clearTasks, ready: workspaceReady,
+    open, close, attachReference, clearTasks, clearSelectedTasks, ready: workspaceReady,
     acknowledgeViewedResult: () => acknowledgeVisibleResult(),
     // V5: 그림 생성 탭은 위 공용 단추 글(「이미지 생성」·꺼짐)이 그리기 단추를 덮지 않게 생성 화면 맞추기를 다시 건다.
     refreshTaskSelection: () => { commentController?.refreshControls(); if (panel.dataset.aiCreateUi === 'true') scheduleCreateSync(); },
@@ -10403,7 +10044,7 @@ ${chatText}` : ''}`;
       generationTimingTimer = null;
       taskPersistence.dispose();
       clearTimeout(requestTimeout);
-      taskViews.clear(); taskRows.clear();
+      taskViews.clear();
       if (requestStates.live(requestToken)) requestStates.advance(requestToken, 'cancelled');
       for (const dispose of disposalCallbacks) if (typeof dispose === 'function') dispose();
       disposalCallbacks.length = 0;

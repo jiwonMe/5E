@@ -13,41 +13,10 @@
  */
 
 import { jsonClone } from "../json-clone.js?v=1.7.0-four-session-integration";
-import { makeSection } from "./widgets.js?v=1.7.0-four-session-integration";
+import { mountScienceFields } from "./widgets.js?v=1.7.0-four-session-integration";
 import { CHEMCHART_PIE_COLORS } from "../render/chemchart.js?v=1.7.0-four-session-integration";
 
 const KINDS = [["bar", "막대그래프"], ["pie", "원그래프"]];
-
-function row(labelText) {
-  const r = document.createElement("div");
-  r.className = "insp-row";
-  const l = document.createElement("label");
-  l.className = "insp-field-label";
-  l.textContent = labelText;
-  r.appendChild(l);
-  return r;
-}
-
-function textRow(labelText, placeholder, title) {
-  const r = row(labelText);
-  const inp = document.createElement("input");
-  inp.type = "text";
-  inp.className = "insp-input";
-  if (placeholder) inp.placeholder = placeholder;
-  r.appendChild(inp);
-  if (title) r.title = title;
-  return { row: r, inp };
-}
-
-function checkRow(labelText, title) {
-  const r = row(labelText);
-  const cb = document.createElement("input");
-  cb.type = "checkbox";
-  cb.className = "insp-cb";
-  r.appendChild(cb);
-  if (title) r.title = title;
-  return { row: r, cb };
-}
 
 /* "3,5,2,4" → 개수 세기용(렌더러의 파서와 같은 규칙) */
 function countValues(src) {
@@ -61,57 +30,24 @@ export function initChemChartSection(state) {
   const content = document.getElementById("inspector-content");
   if (!content) return;
 
-  const body = document.createElement("div");
-  body.className = "insp-body";
-
-  // ----- 종류 (맨 위) -----
-  const kindRow = row("종류");
-  const kindSel = document.createElement("select");
-  kindSel.className = "insp-input";
-  KINDS.forEach(([v, t]) => {
-    const o = document.createElement("option");
-    o.value = v;
-    o.textContent = t;
-    kindSel.appendChild(o);
+  const form = mountScienceFields("chemchart", {
+    kindSel: { type: "select", label: "종류", options: KINDS },
+    valuesF: {
+      type: "text", label: "값", placeholder: "3,5,2,4",
+      title: "쉼표로 끊어 씁니다.\n막대 개수·너비·간격이 값 개수에 맞춰 자동으로 잡힙니다.",
+    },
+    namesF: { type: "text", label: "이름", placeholder: "A,B,C,D", title: "값과 같은 순서로, 쉼표로 끊어 씁니다." },
+    xTitleF: { type: "text", label: "가로축", placeholder: "물질" },
+    yTitleF: { type: "text", label: "세로축", placeholder: "양(mol)" },
+    guideF: { type: "checkbox", label: "눈금값 점선", className: "insp-cb", title: "막대 높이에서 세로축까지 점선을 긋고 값을 적습니다." },
+    colorsWrap: { type: "colors", label: "조각 색", title: "값 개수만큼 상자가 생깁니다.\n값이 색보다 많으면 색을 순서대로 다시 씁니다." },
+    ratioF: { type: "checkbox", label: "하단 비율", className: "insp-cb", title: "조각 아래에 \"1 : 3\" 처럼 비율을 적습니다." },
+    tickF: { type: "checkbox", label: "둘레 눈금", className: "insp-cb", title: "원 둘레에 눈금 12개를 찍습니다." },
   });
-  kindRow.appendChild(kindSel);
-  body.appendChild(kindRow);
-
-  // ----- 공통 -----
-  const valuesF = textRow("값", "3,5,2,4",
-    "쉼표로 끊어 씁니다.\n막대 개수·너비·간격이 값 개수에 맞춰 자동으로 잡힙니다.");
-  const namesF = textRow("이름", "A,B,C,D", "값과 같은 순서로, 쉼표로 끊어 씁니다.");
-  body.appendChild(valuesF.row);
-  body.appendChild(namesF.row);
-
-  // ----- bar 전용 -----
-  const xTitleF = textRow("가로축", "물질", null);
-  const yTitleF = textRow("세로축", "양(mol)", null);
-  const guideF = checkRow("눈금값 점선", "막대 높이에서 세로축까지 점선을 긋고 값을 적습니다.");
-  body.appendChild(xTitleF.row);
-  body.appendChild(yTitleF.row);
-  body.appendChild(guideF.row);
-
-  // ----- pie 전용 -----
-  const colorsRow = row("조각 색");
-  colorsRow.style.alignItems = "center";
-  colorsRow.title = "값 개수만큼 상자가 생깁니다.\n값이 색보다 많으면 색을 순서대로 다시 씁니다.";
-  const colorsWrap = document.createElement("div");
-  colorsWrap.style.display = "flex";
-  colorsWrap.style.flexWrap = "wrap";
-  colorsWrap.style.gap = "4px";
-  colorsWrap.style.flex = "1";
-  colorsRow.appendChild(colorsWrap);
-  body.appendChild(colorsRow);
-
-  const ratioF = checkRow("하단 비율", '조각 아래에 "1 : 3" 처럼 비율을 적습니다.');
-  const tickF = checkRow("둘레 눈금", "원 둘레에 눈금 12개를 찍습니다.");
-  body.appendChild(ratioF.row);
-  body.appendChild(tickF.row);
-
-  const section = makeSection("막대·원그래프", body);
-  section.style.display = "none";
-  content.appendChild(section);
+  const {
+    kindSel, valuesF, namesF, xTitleF, yTitleF, guideF, colorsWrap,
+    ratioF, tickF,
+  } = form.inputs;
 
   /* ---------- 3함수 패턴 ---------- */
   function selected() {
@@ -137,88 +73,68 @@ export function initChemChartSection(state) {
   }
 
   /* 색 상자 — 개수가 달라졌을 때만 다시 만든다(고르는 중 튀지 않게). */
-  function currentColors() {
-    return Array.from(colorsWrap.children).map((inp) => inp.value);
-  }
-
-  function ensureColorInputs(count) {
-    if (colorsWrap.children.length === count) return false;
-    colorsWrap.textContent = "";
-    for (let i = 0; i < count; i++) {
-      const inp = document.createElement("input");
-      inp.type = "color";
-      inp.className = "insp-color";
-      inp.style.width = "26px";
-      inp.style.height = "20px";
-      inp.style.padding = "0";
-      inp.title = `${i + 1}번째 조각`;
-      inp.addEventListener("change", () => {
-        const arr = currentColors();
-        commit((t) => { t.colors = arr; });
-      });
-      colorsWrap.appendChild(inp);
-    }
-    return true;
-  }
+  colorsWrap.addEventListener("change", () => {
+    const colors = Array.from(colorsWrap.children, input => input.value);
+    commit(t => { t.colors = colors; });
+  });
 
   /* ---------- 입력 → 상태 ---------- */
   kindSel.addEventListener("change", () => {
     commit((t) => { t.kind = kindSel.value === "pie" ? "pie" : "bar"; });
   });
-  valuesF.inp.addEventListener("change", () => {
-    commit((t) => { t.values = valuesF.inp.value; });
+  valuesF.addEventListener("change", () => {
+    commit((t) => { t.values = valuesF.value; });
   });
-  namesF.inp.addEventListener("change", () => {
-    commit((t) => { t.names = namesF.inp.value; });
+  namesF.addEventListener("change", () => {
+    commit((t) => { t.names = namesF.value; });
   });
-  xTitleF.inp.addEventListener("change", () => {
-    commit((t) => { t.xTitle = xTitleF.inp.value; });
+  xTitleF.addEventListener("change", () => {
+    commit((t) => { t.xTitle = xTitleF.value; });
   });
-  yTitleF.inp.addEventListener("change", () => {
-    commit((t) => { t.yTitle = yTitleF.inp.value; });
+  yTitleF.addEventListener("change", () => {
+    commit((t) => { t.yTitle = yTitleF.value; });
   });
-  guideF.cb.addEventListener("change", () => {
-    commit((t) => { t.showGuide = guideF.cb.checked; });
+  guideF.addEventListener("change", () => {
+    commit((t) => { t.showGuide = guideF.checked; });
   });
-  ratioF.cb.addEventListener("change", () => {
-    commit((t) => { t.showRatio = ratioF.cb.checked; });
+  ratioF.addEventListener("change", () => {
+    commit((t) => { t.showRatio = ratioF.checked; });
   });
-  tickF.cb.addEventListener("change", () => {
-    commit((t) => { t.showTick = tickF.cb.checked; });
+  tickF.addEventListener("change", () => {
+    commit((t) => { t.showTick = tickF.checked; });
   });
 
   /* ---------- 상태 → 입력 ---------- */
   function sync() {
     const o = selected();
-    if (!o) { section.style.display = "none"; return; }
-    section.style.display = "";
+    if (!o) return;
 
     const kind = o.kind === "pie" ? "pie" : "bar";
     if (document.activeElement !== kindSel) kindSel.value = kind;
-    if (document.activeElement !== valuesF.inp) valuesF.inp.value = o.values ?? "";
-    if (document.activeElement !== namesF.inp) namesF.inp.value = o.names ?? "";
-    if (document.activeElement !== xTitleF.inp) xTitleF.inp.value = o.xTitle ?? "";
-    if (document.activeElement !== yTitleF.inp) yTitleF.inp.value = o.yTitle ?? "";
-    guideF.cb.checked = o.showGuide !== false;
-    ratioF.cb.checked = o.showRatio !== false;
-    tickF.cb.checked = !!o.showTick;
+    if (document.activeElement !== valuesF) valuesF.value = o.values ?? "";
+    if (document.activeElement !== namesF) namesF.value = o.names ?? "";
+    if (document.activeElement !== xTitleF) xTitleF.value = o.xTitle ?? "";
+    if (document.activeElement !== yTitleF) yTitleF.value = o.yTitle ?? "";
+    guideF.checked = o.showGuide !== false;
+    ratioF.checked = o.showRatio !== false;
+    tickF.checked = !!o.showTick;
 
     // 종류별 행 보이기
     const bar = kind === "bar";
-    xTitleF.row.style.display = bar ? "" : "none";
-    yTitleF.row.style.display = bar ? "" : "none";
-    guideF.row.style.display = bar ? "" : "none";
-    colorsRow.style.display = bar ? "none" : "";
-    ratioF.row.style.display = bar ? "none" : "";
-    tickF.row.style.display = bar ? "none" : "";
-    valuesF.row.title = bar
+    form.rows.xTitleF.style.display = bar ? "" : "none";
+    form.rows.yTitleF.style.display = bar ? "" : "none";
+    form.rows.guideF.style.display = bar ? "" : "none";
+    form.rows.colorsWrap.style.display = bar ? "none" : "";
+    form.rows.ratioF.style.display = bar ? "none" : "";
+    form.rows.tickF.style.display = bar ? "none" : "";
+    form.rows.valuesF.title = bar
       ? "쉼표로 끊어 씁니다.\n막대 개수·너비·간격이 값 개수에 맞춰 자동으로 잡힙니다."
       : "조각 비율입니다. 쉼표로 끊어 쓰면 색 상자 개수도 따라 늘어납니다.";
 
     if (!bar) {
       const n = countValues(o.values);
       const saved = Array.isArray(o.colors) ? o.colors : [];
-      ensureColorInputs(n);
+      if (colorsWrap.children.length !== n) form.resizeColors.colorsWrap(n);
       // 값 상자는 편집 중일 수 있어 건드리지 않지만, 색 상자는 포커스된 것만 남긴다.
       Array.from(colorsWrap.children).forEach((inp, i) => {
         if (document.activeElement === inp) return;

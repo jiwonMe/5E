@@ -1,3 +1,5 @@
+import { keyLabel } from './platform.js?v=1.7.0-four-session-integration';
+import { workbenchView } from './generated/editors.js?v=1.7.0-four-session-integration';
 import { normalizeAIWorkflowKind, isGraphWorkflow } from './ai-workflow-kinds.js?v=1.7.0-four-session-integration';
 import { referenceDestinations } from './library/reference-destinations.js?v=1.7.0-four-session-integration';
 import { channelStorage as localStorage } from './preview-storage.js?v=1.7.0-four-session-integration';
@@ -346,7 +348,7 @@ export function createTaskPersistence({
 export function createTaskWorkspaces(state, initialize, setupWorkbench, { freshStart = false, serviceCap = 10, materializeCandidate } = {}) {
   const original = document.getElementById('ai-image-panel');
   if (!original) return;
-  const template = original.cloneNode(true);
+  const template = original.cloneNode(false);
   delete template.dataset.aiWorkbenchReady;
   const entries = [];
   const registryKey = '5e.aiParallelWorkspaces.v1';
@@ -406,16 +408,15 @@ export function createTaskWorkspaces(state, initialize, setupWorkbench, { freshS
       event.preventDefault(); event.stopPropagation();
       if (event.repeat || clearing) return;
       if (!selectedTasks.values().length) return;
-      renderBatchControls();
+      renderNavigation();
       const clear = panel.querySelector('[data-ai-tab-clear]');
       if (clear && !clear.disabled) clear.click();
     }
   }, true);
-  const setAttributeIfChanged = (node, name, value) => {
-    if (node.getAttribute(name) !== value) node.setAttribute(name, value);
-  };
   const taskKind = (entry,id) => entry.controller?.taskWorkflow?.(id) || entry.panel.dataset.aiWorkflow || 'image';
-  const workflowRows = (kind = workflowKind()) => entries.flatMap(entry=>(entry.tabs || []).filter(row=>taskKind(entry,row.dataset.tabId)===kind).map(row=>({entry,row})));
+  const workflowRows = (kind = workflowKind()) => entries.flatMap(entry =>
+    entry.tabs.filter(row => taskKind(entry, row.id) === kind).map(row => ({ entry, row }))
+  );
   let workspaceBatch, batchReady = false, batchTimer = null, batchDisposed = false, batchLaunching = false;
   let batchDisposal;
   let batchJobs = [], batchIssue = '', preparedLaunch = null;
@@ -423,36 +424,6 @@ export function createTaskWorkspaces(state, initialize, setupWorkbench, { freshS
   const ownerFor = (entry, id) => entry.controller?.batchOwner(id) || {scope:{sessionId:'5e',workspaceId:entry.scope||'main'},taskId:id};
   const resolveOwner = owner => entries.find(entry => entry.controller?.ownsBatchOwner(owner));
   const batchError = error => { batchIssue = error?.message || String(error); renderNavigation(); };
-  function renderBatchControls() {
-    if (!active) return;
-    let controls = active.panel.querySelector('[data-ai-workspace-batch]');
-    if (!controls) {
-      controls = document.createElement('div'); controls.dataset.aiWorkspaceBatch = '';
-      active.panel.querySelector('[data-ai-tabs]').append(controls);
-    }
-    let count=active.panel.querySelector('[data-ai-selection-count]');
-    // 11-11: 「N개 선택」은 전체 선택·삭제 줄의 왼쪽에 둔다.
-    if(!count){count=document.createElement('output');count.dataset.aiSelectionCount='';(active.panel.querySelector('.ai-rail-selection-row')||active.panel.querySelector('[data-ai-tabs]')).prepend(count);}
-    count.textContent = `${selectedTasks.values().length}개 선택`;
-    active.controller?.refreshTaskSelection?.();
-    const deleteSelected = active.panel.querySelector('[data-ai-tab-clear]');
-    if (deleteSelected) deleteSelected.disabled = !restored || clearing || !selectedTasks.values().length || active.panel.dataset.aiSharingMode === 'view';
-    const total = workflowRows().length;
-    // 12-06 시안 50①: 작업이 하나면 「1개 선택 · 전체 선택 · 삭제」 줄을 뺀다(지우기는 Delete 키·오른쪽 클릭).
-    if (active.panel.hasAttribute('data-ai-single-task') !== (total <= 1)) active.panel.toggleAttribute('data-ai-single-task', total <= 1);
-    const selectAll = active.panel.querySelector('[data-ai-tab-select-all]');
-    if (selectAll) {
-      const allSelected = total > 0 && selectedTasks.values().length === total;
-      selectAll.disabled = !restored || clearing || !total || active.panel.dataset.aiSharingMode === 'view';
-      selectAll.setAttribute('aria-pressed', String(allSelected));
-      selectAll.classList.toggle('is-on', allSelected);
-    }
-    controls.hidden = !batchIssue;
-    const renderKey=JSON.stringify([batchIssue]);
-    if(controls.dataset.renderKey===renderKey)return;
-    controls.dataset.renderKey=renderKey;controls.replaceChildren();
-    if (batchIssue) { const error = document.createElement('p'); error.setAttribute('role','alert'); error.textContent = batchIssue; controls.append(error); }
-  }
   async function refreshBatch() {
     if (!workspaceBatch || batchDisposed) return;
     batchJobs = await workspaceBatch.list(); renderNavigation();
@@ -517,7 +488,7 @@ export function createTaskWorkspaces(state, initialize, setupWorkbench, { freshS
     if (clearing || active?.panel.dataset.aiSharingMode === 'view') return;
     selectedTasks.clear();
     for (const {entry,row} of workflowRows()) {
-      selectedTasks.select(ownerFor(entry, row.dataset.tabId), { toggle: true });
+      selectedTasks.select(ownerFor(entry, row.id), { toggle: true });
     }
     preparedLaunch = null;
     renderNavigation();
@@ -530,15 +501,15 @@ export function createTaskWorkspaces(state, initialize, setupWorkbench, { freshS
       const kind=workflowKind();
       const chosenOwners = selectionFor(kind).values();
       const chosen = new Set(chosenOwners.map(ownerKey));
-      const rows = workflowRows(kind).filter(({entry,row}) => chosen.has(ownerKey(ownerFor(entry,row.dataset.tabId))));
+      const rows = workflowRows(kind).filter(({entry,row}) => chosen.has(ownerKey(ownerFor(entry,row.id))));
       const targets = [...new Set(rows.map(({entry})=>entry))];
       const count = rows.length;
       if (!count || !await confirm(count)) return { confirmed: false, removedIds: [], retainedIds: [] };
       const result = { confirmed: true, removedIds: [], retainedIds: [] };
       const removedOwners = new Set();
       for (const entry of targets) {
-        const owners = rows.filter(row=>row.entry===entry).map(({row})=>ownerFor(entry,row.dataset.tabId));
-        const cleared = await entry.controller.clearTasks(async () => true,rows.filter(row=>row.entry===entry).map(({row})=>row.dataset.tabId));
+        const owners = rows.filter(row=>row.entry===entry).map(({row})=>ownerFor(entry,row.id));
+        const cleared = await entry.controller.clearTasks(async () => true,rows.filter(row=>row.entry===entry).map(({row})=>row.id));
         result.removedIds.push(...cleared.removedIds);
         result.retainedIds.push(...cleared.retainedIds);
         for (const owner of owners) if (cleared.removedIds.includes(owner.taskId)) removedOwners.add(ownerKey(owner));
@@ -551,7 +522,7 @@ export function createTaskWorkspaces(state, initialize, setupWorkbench, { freshS
       return result;
     } finally {
       clearing = false;
-      renderBatchControls();
+      renderNavigation();
     }
   }
   function store(key, value) {
@@ -569,17 +540,11 @@ export function createTaskWorkspaces(state, initialize, setupWorkbench, { freshS
     for (const item of entries) {
       const panelId = item === entry ? 'ai-image-panel' : `ai-workspace-${item.scope || 'legacy'}`;
       if (item.panel.id !== panelId) item.panel.id = panelId;
-      // Navigation rows are view copies, not task data. Keep the copies for
-      // closed workspaces off the document; otherwise N warmed workspaces each
-      // retain the N-row navigation and every global selector walks N² rows.
       const visible = reveal && item === entry;
-      if (!visible && !item.panel.hidden) {
-        const list = item.panel.querySelector('[data-ai-tab-list]');
-        item.navigationCache ||= document.createDocumentFragment();
-        for (const row of [...(list?.children || [])]) if (row.hasAttribute('data-ai-workspace-link')) item.navigationCache.append(row);
-      } else if (visible && item.navigationCache?.childNodes.length) {
-        const list = item.panel.querySelector('[data-ai-tab-list]');
-        list?.insertBefore(item.navigationCache, list.firstChild);
+      // 숨은 작업대에 전체 목록을 계속 남기면 작업대 수의 제곱만큼 행이 쌓인다.
+      if (item !== entry) {
+        const previous = item.tasks.read();
+        if (previous?.rows.length) item.tasks.show({ ...previous, rows: [] });
       }
       // 12-07 사용자 「방향키로 작업대를 바꿀 때 깜빡거린다」: 새 작업대 패널이 #ai-image-panel이 되면서 창 열기 효과
       // (modal-overlay-fade, 투명→보임)가 다시 돌아 한 프레임 화면이 비었다. 창이 열린 채 작업대만 바꿀 때는 효과를 끈다.
@@ -706,6 +671,7 @@ export function createTaskWorkspaces(state, initialize, setupWorkbench, { freshS
     entry.panel.removeEventListener('input',entry.batchInputChanged);entry.panel.removeEventListener('change',entry.batchInputChanged);
     entry.controller?.dispose?.();
     entry.panel.aiWorkbench?.dispose?.();
+    entry.unmount?.();
     if (entry.panel !== original) entry.panel.remove();
     else entry.panel.id = `ai-workspace-${entry.scope || 'legacy'}`;
     if (active === entry) active = entries.find(item => item.tabs.length) || entries[0];
@@ -766,187 +732,134 @@ export function createTaskWorkspaces(state, initialize, setupWorkbench, { freshS
       pendingSelections.delete(key);
     }
   }
+  function taskActions(entry) {
+    return {
+      selectAll: selectCollection,
+      choose(taskId, toggle, range, trusted) {
+        const owner = ownerFor(entry, taskId);
+        if (range && selectionAnchor) {
+          const owners = workflowRows().map(({ entry, row }) => ownerFor(entry, row.id));
+          const keys = owners.map(ownerKey);
+          const from = keys.indexOf(selectionAnchor), to = keys.indexOf(ownerKey(owner));
+          if (from >= 0 && to >= 0) {
+            selectedTasks.clear();
+            for (const item of owners.slice(Math.min(from, to), Math.max(from, to) + 1)) {
+              selectedTasks.select(item, { toggle: true });
+            }
+            preparedLaunch = null;
+            renderNavigation();
+            return;
+          }
+        }
+        selectionAnchor = ownerKey(owner);
+        selectedTasks.select(owner, { toggle });
+        preparedLaunch = null;
+        if (toggle) renderNavigation();
+        else void selectWorkspaceTask(entry, taskId).then(target => {
+          if (trusted && target === active) target?.controller.acknowledgeViewedResult?.();
+        });
+      },
+      toggle(taskId) {
+        selectedTasks.select(ownerFor(entry, taskId), { toggle: true });
+        preparedLaunch = null;
+        renderNavigation();
+      },
+      menu(taskId, event, running) {
+        taskMenu.open(event, { entry, taskId }, {
+          canCopy: !!entry.controller.taskImage(taskId)?.data,
+          readOnly: entry.panel.dataset.aiSharingMode === 'view',
+          running,
+        });
+      },
+      remove(taskId) {
+        if (clearing) return;
+        const owner = ownerFor(entry, taskId);
+        if (!selectedTasks.values().some(item => ownerKey(item) === ownerKey(owner))) {
+          selectedTasks.select(owner);
+          selectionAnchor = ownerKey(owner);
+        }
+        renderNavigation();
+        const clear = active?.panel.querySelector('[data-ai-tab-clear]');
+        if (clear && !clear.disabled) clear.click();
+        else void removeTask(entry, taskId);
+      },
+      async job(id, action) {
+        try { await workspaceBatch[action](id); }
+        catch (error) { batchError(error); }
+        finally { await refreshBatch().catch(batchError); }
+      },
+    };
+  }
+
   function renderNavigation() {
-    // Hidden workspaces retain their cards; only the visible navigation needs reconciliation.
-    if(restored) for(const [kind,selection] of workflowSelections)for(const selected of selection.values()) {
-      const entry=resolveOwner(selected);
-      if(!entry || taskKind(entry,selected.taskId)!==kind)selection.select(selected,{toggle:true});
+    if (restored) {
+      for (const [kind, selection] of workflowSelections) {
+        for (const selected of selection.values()) {
+          const entry = resolveOwner(selected);
+          if (!entry || taskKind(entry, selected.taskId) !== kind) selection.select(selected, { toggle: true });
+        }
+      }
     }
     const owner = active;
     if (!owner || owner.disposed) return;
-    const list = owner.panel.querySelector('[data-ai-tab-list]');
-    if (!list) return;
-    const retainedAddTask = list.querySelector(':scope > .ai-task-add');
-    const existing = new Map([...list.querySelectorAll(':scope > .ai-task-tab[data-ai-workspace-link]')]
-      .map(row => [`${row.dataset.aiWorkspaceLink}:${row.dataset.tabId}`, row]));
-    const retained = new Set();
-    let position = 0;
-    for (const entry of entries) {
-      for (const source of entry.tabs || []) {
-        const taskId = source.dataset.tabId;
-        if(taskKind(entry,taskId)!==workflowKind())continue;
-        const key = `${entry.scope || 'legacy'}:${taskId}`;
-        const batchOwner=ownerFor(entry,taskId);
-        const batchSelected=selectedTasks.values().some(owner=>ownerKey(owner)===ownerKey(batchOwner));
-        let row = existing.get(key);
-        if (!row) {
-          row = source.cloneNode(true);
-          row.dataset.aiWorkspaceLink = entry.scope || 'legacy';
-          row.aiThumbnailKey = source.aiThumbnailKey;
-        }
-        retained.add(row);
-        const select = row.querySelector('.ai-task-tab-select');
-        const sourceSelect = source.querySelector('.ai-task-tab-select');
-        // Retained navigation rows must follow attachments added after their
-        // first render, including replacements and restored workspaces.
-        const thumbnail = row.querySelector('.ai-task-tab-thumb-frame');
-        const sourceThumbnail = source.querySelector('.ai-task-tab-thumb-frame');
-        // 12-01: 줄마다 outerHTML(썸네일 그림 주소 수 MB)을 두 번 만들어 견줬다. 작업 창이 줄에 적어 둔 썸네일 열쇠
-        // (원본 그림 문자열 — 같은 문자열이면 바로 같다고 나온다)로 견주고, 열쇠가 없는 줄만 예전처럼 견준다.
-        const sameThumbnail = row.aiThumbnailKey !== undefined && source.aiThumbnailKey !== undefined
-          ? row.aiThumbnailKey === source.aiThumbnailKey && Boolean(thumbnail) === Boolean(sourceThumbnail)
-          : thumbnail?.outerHTML === sourceThumbnail?.outerHTML;
-        if (!sameThumbnail) {
-          if (thumbnail && sourceThumbnail) thumbnail.replaceWith(sourceThumbnail.cloneNode(true));
-          else if (sourceThumbnail) select?.prepend(sourceThumbnail.cloneNode(true));
-          else thumbnail?.remove();
-          row.aiThumbnailKey = source.aiThumbnailKey;
-        }
-        const selected = entry === active && entry.controller?.activeTask() === taskId;
-        row.classList.toggle('is-on', selected);
-        row.classList.toggle('is-exam-linked', source.classList.contains('is-exam-linked'));
-        row.classList.toggle('is-batch-selected', batchSelected);
-        setAttributeIfChanged(row, 'data-ai-batch-selected', String(batchSelected));
-        setAttributeIfChanged(row, 'data-work-state', source.dataset.workState || 'idle');
-        setAttributeIfChanged(row, 'title', source.title || source.textContent.replace('×', '').trim());
-        const job = batchJobs.find(candidate => ownerKey(candidate.sourceSnapshot?.owner) === ownerKey(batchOwner)
-          && ['queued', 'running', 'failed'].includes(candidate.state));
-        setAttributeIfChanged(row, 'data-ai-generation-active', String(job?.state === 'running' || row.dataset.workState === 'busy'));
-        if (job) setAttributeIfChanged(row, 'data-ai-workspace-job', job.id);
-        else if (row.hasAttribute('data-ai-workspace-job')) row.removeAttribute('data-ai-workspace-job');
-        for (const selector of ['.ai-task-tab-title', '.ai-task-tab-time']) {
-          const next = selector === '.ai-task-tab-time' && job?.state === 'queued'
-            ? '실행 대기' : source.querySelector(selector)?.textContent || '';
-          const node = row.querySelector(selector);
-          if (node && node.textContent !== next) node.textContent = next;
-        }
-        const oldIcon = row.querySelector('.ai-task-tab-status');
-        const newIcon = source.querySelector('.ai-task-tab-status');
-        if (oldIcon?.outerHTML !== newIcon?.outerHTML) {
-          oldIcon?.remove();
-          if (newIcon) row.prepend(newIcon.cloneNode(true));
-        }
-        if (select) {
-          if (select.disabled !== !entry.ready) select.disabled = !entry.ready;
-          setAttributeIfChanged(select, 'data-result-attention', sourceSelect?.dataset.resultAttention || 'false');
-          const oldNotice = select.querySelector('.ai-result-notice');
-          const newNotice = sourceSelect?.querySelector('.ai-result-notice');
-          if (newNotice && !oldNotice) select.querySelector('.ai-task-tab-copy')?.append(newNotice.cloneNode(true));
-          else if (!newNotice) oldNotice?.remove();
-          setAttributeIfChanged(select, 'aria-pressed', String(selected));
-          setAttributeIfChanged(select, 'aria-label', sourceSelect?.getAttribute('aria-label') || row.title);
-          const chooseTask = event => {
-            if (select.disabled) return;
-            const toggle=event.metaKey || event.ctrlKey;
-            if (event.shiftKey && selectionAnchor) {
-              const rows = workflowRows(), keys = rows.map(({entry:e,row:r}) => ownerKey(ownerFor(e,r.dataset.tabId)));
-              const from = keys.indexOf(selectionAnchor), to = keys.indexOf(ownerKey(batchOwner));
-              if (from >= 0 && to >= 0) {
-                selectedTasks.clear();
-                for (const {entry:e,row:r} of rows.slice(Math.min(from,to), Math.max(from,to) + 1)) selectedTasks.select(ownerFor(e,r.dataset.tabId),{toggle:true});
-                preparedLaunch=null; renderNavigation(); renderBatchControls(); return;
-              }
-            }
-            selectionAnchor = ownerKey(batchOwner);
-            selectedTasks.select(batchOwner,{toggle}); preparedLaunch=null;
-            if (toggle) renderNavigation();
-            else void selectWorkspaceTask(entry,taskId).then(target => {
-              if (event.isTrusted && target === active) target?.controller.acknowledgeViewedResult?.();
-            });
-          };
-          select.onclick = chooseTask;
-          // The whole card is a target, including padding and the status icon.
-          // Explicit controls retain their own actions and never select twice.
-          row.onclick = event => {
-            if (event.target.closest('button, a, input, select, textarea')) return;
-            select.focus({ preventScroll: true });
-            chooseTask(event);
-          };
-          select.oncontextmenu = null;
-          select.onkeydown = event => {
-            if (event.key===' ' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); selectedTasks.select(batchOwner,{toggle:true});preparedLaunch=null;renderNavigation();return; }
-            // ⌘A(Ctrl+A): 목록에 초점이 있으면 작업을 모두 고른다.
-            if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key?.toLowerCase() === 'a') { event.preventDefault(); event.stopPropagation(); void selectCollection(); return; }
-            if (!['Home', 'End', 'ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(event.key)) return;
-            const controls = [...list.querySelectorAll(':scope > .ai-task-tab .ai-task-tab-select:not(:disabled)')];
-            const index = controls.indexOf(select);
-            const next = event.key === 'Home' ? controls[0] : event.key === 'End' ? controls.at(-1)
-              : controls[(index + (['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : controls.length - 1)) % controls.length];
-            // 12-07 사용자: 작업대를 누르고 위·아래 방향키로 작업대를 오가며 바로 열어 본다(초점만 옮기지 않고 그 작업대를 연다).
-            if (next) { event.preventDefault(); next.focus(); if (next !== select && !event.shiftKey && !['ArrowUp','ArrowDown'].includes(event.key)) { next.click(); next.focus({ preventScroll: false }); } }
-          };
-        }
-        const openTaskMenu = event => taskMenu.open(event,{entry,taskId},{
-          canCopy:!!entry.controller.taskImage(taskId)?.data,
-          readOnly:entry.panel.dataset.aiSharingMode==='view',
-          running:row.dataset.aiGenerationActive==='true' || job?.state==='queued',
-        });
-        row.oncontextmenu = openTaskMenu;
-        row.onkeydown = event => {
-          if (event.key==='ContextMenu' || (event.shiftKey&&event.key==='F10')) openTaskMenu(event);
-          // 1.7.3: Delete·⌫ = 고른 작업 삭제 확인 창(Enter로 삭제, Esc로 취소). 창이 열린 뒤 ⌫를 한 번 더 눌러도 지우지 않는다.
-          if (['Delete','Backspace'].includes(event.key) && event.target===select && !event.metaKey && !event.ctrlKey && !event.altKey) {
-            event.preventDefault(); event.stopPropagation();
-            if (event.repeat || clearing) return;
-            if (!selectedTasks.values().some(owner => ownerKey(owner) === ownerKey(batchOwner))) { selectedTasks.select(batchOwner); selectionAnchor = ownerKey(batchOwner); renderNavigation(); }
-            renderBatchControls();
-            const clear = active?.panel.querySelector('[data-ai-tab-clear]');
-            if (clear && !clear.disabled) clear.click(); else void taskMenuDelete();
-          }
-        };
-        const taskMenuDelete=async()=>{if(!job || !['running','queued'].includes(job.state))await removeTask(entry,taskId);};
-        let jobAction = row.querySelector('.ai-task-job-action');
-        if (job) {
-          if (!jobAction) {
-            jobAction = document.createElement('button');
-            jobAction.type = 'button';
-            jobAction.className = 'ai-task-job-action';
-            row.append(jobAction);
-          }
-          const action = job.state === 'failed' ? 'retry' : 'cancel';
-          jobAction.dataset.aiWorkspaceJobAction = action;
-          jobAction.textContent = action === 'retry' ? '↻' : '■';
-          jobAction.setAttribute('aria-label', `${source.querySelector('.ai-task-tab-title')?.textContent || taskId} ${action === 'retry' ? '다시 시도' : '변환 취소'}`);
-          jobAction.title = action === 'retry' ? '변환 다시 시도' : '변환 취소';
-          jobAction.onclick = async event => {
-            event.stopPropagation();
-            jobAction.disabled = true;
-            try { await workspaceBatch[action](job.id); }
-            catch (error) { batchError(error); }
-            finally { await refreshBatch(); }
-          };
-        } else jobAction?.remove();
-        if (list.children[position] !== row) list.insertBefore(row, list.children[position] || null);
-        position += 1;
-      }
+    const jobs = new Map();
+    for (const job of batchJobs) {
+      if (!['queued', 'running', 'failed'].includes(job.state)) continue;
+      const key = ownerKey(job.sourceSnapshot?.owner);
+      if (!jobs.has(key)) jobs.set(key, job);
     }
-    for (const child of [...list.children]) if (!retained.has(child) && child !== retainedAddTask) child.remove();
-    if (retainedAddTask && list.lastElementChild !== retainedAddTask) list.append(retainedAddTask);
-    renderBatchControls();
+    const selected = new Set(selectedTasks.values().map(ownerKey));
+    const rows = workflowRows().map(({ entry, row }) => {
+      const key = ownerKey(ownerFor(entry, row.id));
+      const job = jobs.get(key);
+      return {
+        ...row, scope: entry.scope || 'legacy', actions: entry.actions,
+        selected: entry === owner && entry.controller?.activeTask() === row.id,
+        batchSelected: selected.has(key), disabled: !entry.ready, jobId: job?.id, jobState: job?.state,
+      };
+    });
+    owner.tasks.show({
+      rows, selectedCount: selected.size, locked: !restored || clearing, issue: batchIssue,
+      graph: isGraphWorkflow(workflowKind()), readOnly: owner.panel.dataset.aiSharingMode === 'view',
+      shortcut: keyLabel('Ctrl+N'), add: newWorkspace, selectAll: selectCollection,
+      clear: owner.controller?.clearSelectedTasks,
+    });
+    if (owner.panel.hasAttribute('data-ai-single-task') !== (rows.length <= 1)) {
+      owner.panel.toggleAttribute('data-ai-single-task', rows.length <= 1);
+    }
+    owner.controller?.refreshTaskSelection?.();
+  }
+
+  function newWorkspace() {
+    const kind = workflowKind();
+    const next = add(crypto.randomUUID(), false);
+    void next.controller.ready.then(() => {
+      if (next.disposed || !entries.includes(next)) return;
+      next.controller.setEmptyWorkflow(kind);
+      saveRegistry();
+      activate(next);
+      workflowTargets.set(kind, next);
+    }).catch(error => {
+      if (!next.disposed && entries.includes(next)) batchError(error);
+    });
+    return next.scope;
   }
 
   function add(scope, show = true) {
-    const panel = entries.length ? template.cloneNode(true) : original;
+    const panel = entries.length ? template.cloneNode(false) : original;
+    const { tasks, dispose: unmount } = workbenchView(panel);
     if (panel !== original) {
       panel.id = `ai-workspace-${scope}`;
       for (const element of panel.querySelectorAll('[id]')) {
         const oldId = element.id; element.id = `${oldId}-${scope}`;
         for (const label of panel.querySelectorAll(`[for="${oldId}"]`)) label.htmlFor = element.id;
+        for (const trigger of panel.querySelectorAll(`[aria-controls="${oldId}"]`)) trigger.setAttribute('aria-controls', element.id);
         for (const labelled of panel.querySelectorAll(`[aria-labelledby="${oldId}"]`)) labelled.setAttribute('aria-labelledby', element.id);
       }
       panel.hidden = true;
     }
-    const entry = { scope, panel, controller: null, tabs: [], ready: false, disposed: false };
+    const entry = { scope, panel, tasks, unmount, controller: null, tabs: [], ready: false, disposed: false };
+    entry.actions = taskActions(entry);
     entries.push(entry);
     entry.controller = initialize(state, {
       materializeCandidate,
@@ -963,16 +876,7 @@ export function createTaskWorkspaces(state, initialize, setupWorkbench, { freshS
         await entry.controller.open({ reveal: true });
       },
       exportCollection, clearCollection, selectCollection, launchSelected, selectedTaskCount: () => selectedTasks.values().length, selectedTaskBlocked: () => selectedTasks.values().filter(owner => { const entry=resolveOwner(owner); return entry?.controller?.taskHasSource && !entry.controller.taskHasSource(owner.taskId); }).length, cancelWorkspaceJob: context=>workspaceBatch.cancel(context.jobId).then(refreshBatch).catch(batchError),
-      newWorkspace: () => {
-        const kind=workflowKind(),next=add(crypto.randomUUID(),false);
-        void next.controller.ready.then(()=>{
-          if (next.disposed || !entries.includes(next)) return;
-          next.controller.setEmptyWorkflow(kind);saveRegistry();activate(next);workflowTargets.set(kind,next);
-        }).catch(error=>{
-          if (!next.disposed && entries.includes(next)) batchError(error);
-        });
-        return next.scope;
-      },
+      newWorkspace,
       switchWorkflow: navigateWorkflow,
       // 12-08: 한 작업대에 여러 작업이 생기면(장마다 넣기) 첫 작업만 두고 나머지를 순서대로 새 작업대로 나눈다 —
       // 누를 때마다 옮기며 버벅이던 것. 보이는 작업대는 그대로 두고 뒤에서(reveal 없이) 옮긴다.
@@ -983,11 +887,11 @@ export function createTaskWorkspaces(state, initialize, setupWorkbench, { freshS
         spreading = spreading.catch(() => {}).then(async () => {
           if (entry.disposed || !entries.includes(entry)) return;
           const kind = workflowKind();
-          const hasKindTask = item => (item.tabs || []).some(tab => taskKind(item, tab.dataset.tabId) === kind);
+          const hasKindTask = item => (item.tabs || []).some(tab => taskKind(item, tab.id) === kind);
           const index = entries.indexOf(entry);
           let move = ids, revealFirst = false;
           if (entries.slice(index + 1).some(hasKindTask)) {
-            const others = (entry.tabs || []).map(tab => tab.dataset.tabId).filter(id => !ids.includes(id) && taskKind(entry, id) === kind);
+            const others = (entry.tabs || []).map(tab => tab.id).filter(id => !ids.includes(id) && taskKind(entry, id) === kind);
             if (others.length) { revealFirst = active === entry; entry.controller.selectTask?.(others[others.length - 1]); }
             else { entries.splice(index, 1); entries.push(entry); saveRegistry(); }
           }
@@ -1008,6 +912,17 @@ export function createTaskWorkspaces(state, initialize, setupWorkbench, { freshS
         workflowTargets.set(kind,next || entry);
         if (!clearing) activate(next || entry);
         saveRegistry();
+      },
+      timingChanged(id, timing) {
+        if (entry.disposed) return;
+        const tab = entry.tabs.find(item => item.id === id);
+        if (!tab || tab.timing === timing) return;
+        entry.tabs = entry.tabs.map(item => item === tab ? { ...item, timing } : item);
+        const view = active?.tasks.read();
+        const current = view?.rows.find(item => item.actions === entry.actions && item.id === id);
+        if (!current) return;
+        const rows = view.rows.map(item => item === current ? { ...item, timing } : item);
+        active.tasks.show({ ...view, rows });
       },
       navigationChanged: tabs => {
         if (entry.disposed || !entries.includes(entry)) return;

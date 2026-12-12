@@ -10,50 +10,8 @@
  */
 
 import { jsonClone } from "../json-clone.js?v=1.7.0-four-session-integration";
-import { makeSection } from "./widgets.js?v=1.7.0-four-session-integration";
+import { mountScienceFields } from "./widgets.js?v=1.7.0-four-session-integration";
 import { BILAYER_DEFAULTS } from "../render/bilayer.js?v=1.7.0-four-session-integration";
-
-function row(labelText) {
-  const r = document.createElement("div");
-  r.className = "insp-row";
-  const l = document.createElement("label");
-  l.className = "insp-field-label";
-  l.textContent = labelText;
-  r.appendChild(l);
-  return r;
-}
-
-function numRow(body, labelText, { step, min, max, unit, title }) {
-  const r = row(labelText);
-  const inp = document.createElement("input");
-  inp.type = "number";
-  inp.step = String(step);
-  inp.min = String(min);
-  inp.max = String(max);
-  inp.className = "insp-input";
-  r.appendChild(inp);
-  if (unit) {
-    const u = document.createElement("span");
-    u.className = "insp-unit";
-    u.textContent = unit;
-    r.appendChild(u);
-  }
-  if (title) r.title = title;
-  body.appendChild(r);
-  return inp;
-}
-
-function textRow(body, labelText, { title, placeholder } = {}) {
-  const r = row(labelText);
-  const inp = document.createElement("input");
-  inp.type = "text";
-  inp.className = "insp-input";
-  if (placeholder) inp.placeholder = placeholder;
-  r.appendChild(inp);
-  if (title) r.title = title;
-  body.appendChild(r);
-  return inp;
-}
 
 /* 막단백질 n개를 막 위에 균등하게 놓는다: at = (i+1)/(n+1).
  * n=1 이면 0.5(한가운데), n=2 면 1/3·2/3 … 양 끝에 붙지 않는다. */
@@ -67,39 +25,31 @@ export function initBilayerSection(state) {
   const content = document.getElementById("inspector-content");
   if (!content) return;
 
-  const body = document.createElement("div");
-  body.className = "insp-body";
-
-  const countInp = numRow(body, "인지질 개수", {
-    step: 1, min: 2, max: 60, unit: "개",
-    title: "한 층에 놓이는 인지질 수입니다. 막 길이에 맞춰 균등 배치됩니다.",
+  const form = mountScienceFields("bilayer", {
+    countInp: {
+      type: "number", label: "인지질 개수", step: 1, min: 2, max: 60, unit: "개",
+      title: "한 층에 놓이는 인지질 수입니다. 막 길이에 맞춰 균등 배치됩니다.",
+    },
+    thickInp: {
+      type: "number", label: "막 두께", step: 0.5, min: 2, max: 30, unit: "mm",
+      title: "위층 머리 중심 ~ 아래층 머리 중심 거리입니다.",
+    },
+    headInp: {
+      type: "number", label: "머리 크기", step: 0.05, min: 0.3, max: 4, unit: "mm",
+      title: "인지질 머리 원의 반지름입니다.",
+    },
+    protCountInp: {
+      type: "number", label: "막단백질 개수", step: 1, min: 0, max: 4, unit: "개",
+      title: "개수를 바꾸면 막 위에 균등한 위치로 다시 배치됩니다.\n단백질이 놓인 자리의 인지질은 자동으로 비워집니다.",
+    },
+    protWidthInp: {
+      type: "number", label: "단백질 폭", step: 0.5, min: 1, max: 40, unit: "mm",
+      title: "막단백질 하나의 가로 폭입니다.",
+    },
+    outerInp: { type: "text", label: "바깥 라벨", placeholder: "예: 세포 밖", title: "비워 두면 글자를 그리지 않습니다." },
+    innerInp: { type: "text", label: "안쪽 라벨", placeholder: "예: 세포 안", title: "비워 두면 글자를 그리지 않습니다." },
   });
-  const thickInp = numRow(body, "막 두께", {
-    step: 0.5, min: 2, max: 30, unit: "mm",
-    title: "위층 머리 중심 ~ 아래층 머리 중심 거리입니다.",
-  });
-  const headInp = numRow(body, "머리 크기", {
-    step: 0.05, min: 0.3, max: 4, unit: "mm",
-    title: "인지질 머리 원의 반지름입니다.",
-  });
-  const protCountInp = numRow(body, "막단백질 개수", {
-    step: 1, min: 0, max: 4, unit: "개",
-    title: "개수를 바꾸면 막 위에 균등한 위치로 다시 배치됩니다.\n단백질이 놓인 자리의 인지질은 자동으로 비워집니다.",
-  });
-  const protWidthInp = numRow(body, "단백질 폭", {
-    step: 0.5, min: 1, max: 40, unit: "mm",
-    title: "막단백질 하나의 가로 폭입니다.",
-  });
-  const outerInp = textRow(body, "바깥 라벨", {
-    placeholder: "예: 세포 밖", title: "비워 두면 글자를 그리지 않습니다.",
-  });
-  const innerInp = textRow(body, "안쪽 라벨", {
-    placeholder: "예: 세포 안", title: "비워 두면 글자를 그리지 않습니다.",
-  });
-
-  const section = makeSection("인지질 이중층", body);
-  section.style.display = "none";
-  content.appendChild(section);
+  const { countInp, thickInp, headInp, protCountInp, protWidthInp, outerInp, innerInp } = form.inputs;
 
   function selected() {
     const s = state.get();
@@ -168,8 +118,7 @@ export function initBilayerSection(state) {
 
   function sync() {
     const o = selected();
-    if (!o) { section.style.display = "none"; return; }
-    section.style.display = "";
+    if (!o) return;
     const ae = document.activeElement;
     const n = Array.isArray(o.proteins) ? o.proteins.length : 0;
     if (ae !== countInp) countInp.value = Math.round(o.unitCount ?? BILAYER_DEFAULTS.unitCount);

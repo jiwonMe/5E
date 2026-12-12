@@ -12,46 +12,13 @@
  */
 
 import { jsonClone } from "../json-clone.js?v=1.7.0-four-session-integration";
-import { makeSection } from "./widgets.js?v=1.7.0-four-session-integration";
+import { mountScienceFields } from "./widgets.js?v=1.7.0-four-session-integration";
 
 const PERIOD_OPTIONS = [
   ["2", "1~2주기"],
   ["3", "1~3주기"],
   ["4", "1~4주기(K·Ca)"],
 ];
-
-function row(labelText) {
-  const r = document.createElement("div");
-  r.className = "insp-row";
-  const l = document.createElement("label");
-  l.className = "insp-field-label";
-  l.textContent = labelText;
-  r.appendChild(l);
-  return r;
-}
-
-function textRow(body, labelText, placeholder, title) {
-  const r = row(labelText);
-  const inp = document.createElement("input");
-  inp.type = "text";
-  inp.className = "insp-input";
-  inp.style.flex = "1";
-  if (placeholder) inp.placeholder = placeholder;
-  r.appendChild(inp);
-  if (title) r.title = title;
-  body.appendChild(r);
-  return inp;
-}
-
-function checkRow(body, labelText, title) {
-  const r = row(labelText);
-  const cb = document.createElement("input");
-  cb.type = "checkbox";
-  r.appendChild(cb);
-  if (title) r.title = title;
-  body.appendChild(r);
-  return cb;
-}
 
 /* 입력을 "Na,Cl" 꼴로 정리한다(공백 구분도 받아 준다). */
 function normList(text) {
@@ -62,36 +29,20 @@ export function initPeriodicSection(state) {
   const content = document.getElementById("inspector-content");
   if (!content) return;
 
-  const body = document.createElement("div");
-  body.className = "insp-body";
-
-  // ----- 주기 범위 -----
-  const perRow = row("주기 범위");
-  const perSel = document.createElement("select");
-  perSel.className = "insp-input";
-  PERIOD_OPTIONS.forEach(([v, t]) => {
-    const o = document.createElement("option");
-    o.value = v; o.textContent = t;
-    perSel.appendChild(o);
+  const form = mountScienceFields("periodic", {
+    perSel: { type: "select", label: "주기 범위", options: PERIOD_OPTIONS, title: "표에 나오는 주기를 자릅니다. 전이금속은 없습니다." },
+    hlInp: {
+      type: "text", label: "강조 원소", placeholder: "Na,Cl", stretch: true,
+      title: "강조할 원소 기호를 쉼표로 적습니다. 예) Na,Cl",
+    },
+    subInp: {
+      type: "text", label: "강조 기호 바꾸기", placeholder: "X,Y", stretch: true,
+      title: "강조한 칸의 기호를 가상 기호로 바꿔 씁니다(순서대로).\n예) 강조 원소 Na,Cl + 강조 기호 X,Y → 그 칸이 X·Y 로 나옵니다.",
+    },
+    zCb: { type: "checkbox", label: "원자번호", title: "칸 왼쪽 위에 작은 원자번호를 넣습니다." },
+    metalCb: { type: "checkbox", label: "금속 음영", title: "금속 원소 칸을 옅은 회색으로 칠합니다." },
   });
-  perRow.appendChild(perSel);
-  perRow.title = "표에 나오는 주기를 자릅니다. 전이금속은 없습니다.";
-  body.appendChild(perRow);
-
-  // ----- 강조 -----
-  const hlInp = textRow(body, "강조 원소", "Na,Cl", "강조할 원소 기호를 쉼표로 적습니다. 예) Na,Cl");
-  const subInp = textRow(
-    body, "강조 기호 바꾸기", "X,Y",
-    "강조한 칸의 기호를 가상 기호로 바꿔 씁니다(순서대로).\n예) 강조 원소 Na,Cl + 강조 기호 X,Y → 그 칸이 X·Y 로 나옵니다."
-  );
-
-  // ----- 표현 -----
-  const zCb = checkRow(body, "원자번호", "칸 왼쪽 위에 작은 원자번호를 넣습니다.");
-  const metalCb = checkRow(body, "금속 음영", "금속 원소 칸을 옅은 회색으로 칠합니다.");
-
-  const section = makeSection("주기율표", body);
-  section.style.display = "none";
-  content.appendChild(section);
+  const { perSel, hlInp, subInp, zCb, metalCb } = form.inputs;
 
   function selected() {
     const s = state.get();
@@ -136,8 +87,7 @@ export function initPeriodicSection(state) {
 
   function sync() {
     const o = selected();
-    if (!o) { section.style.display = "none"; return; }
-    section.style.display = "";
+    if (!o) return;
     // 편집 중인 칸은 건드리지 않는다(입력 중 커서가 튀는 것 방지 — section-legend.js 와 동일).
     const p = Number(o.periods);
     if (document.activeElement !== perSel) perSel.value = (p === 2 || p === 3) ? String(p) : "4";

@@ -28,7 +28,15 @@ async function closeAll(page) {
   }
 }
 async function drawRects(page) {
-  const box = await page.locator('#canvas').boundingBox();
+  // WebKit은 시작 시 SVG가 보인 직후에도 한 프레임 동안 높이를 0으로 보고할 수 있다.
+  // 세 도형의 시작점(가운데에서 가로 260, 세로 160)이 실제 캔버스 안에 들어간 뒤 좌표를 읽는다.
+  const bounds = await page.waitForFunction(() => {
+    const rect = document.getElementById('canvas')?.getBoundingClientRect();
+    if (document.documentElement.dataset.autosaveRecovery !== 'done' || !rect || rect.width <= 520 || rect.height <= 320) return false;
+    return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+  });
+  const box = await bounds.jsonValue();
+  await bounds.dispose();
   for (const [dx, dy] of [[-260, -160], [-40, -160], [180, -160]]) {
     await page.keyboard.press('KeyS');
     const x = box.x + box.width / 2 + dx, y = box.y + box.height / 2 + dy;

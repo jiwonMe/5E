@@ -10,39 +10,10 @@
  */
 
 import { jsonClone } from "../json-clone.js?v=1.7.0-four-session-integration";
-import { makeSection } from "./widgets.js?v=1.7.0-four-session-integration";
+import { mountScienceFields } from "./widgets.js?v=1.7.0-four-session-integration";
 import { LEGEND_SAMPLES } from "../render/legend.js?v=1.7.0-four-session-integration";
 
 const DIRECTIONS = [["vertical", "세로"], ["horizontal", "가로"]];
-
-function row(labelText) {
-  const r = document.createElement("div");
-  r.className = "insp-row";
-  const l = document.createElement("label");
-  l.className = "insp-field-label";
-  l.textContent = labelText;
-  r.appendChild(l);
-  return r;
-}
-
-function numRow(body, labelText, step, min, unit, title) {
-  const r = row(labelText);
-  const inp = document.createElement("input");
-  inp.type = "number";
-  inp.step = String(step);
-  inp.min = String(min);
-  inp.className = "insp-input";
-  r.appendChild(inp);
-  if (unit) {
-    const u = document.createElement("span");
-    u.className = "insp-unit";
-    u.textContent = unit;
-    r.appendChild(u);
-  }
-  if (title) r.title = title;
-  body.appendChild(r);
-  return inp;
-}
 
 /* "dash|B의 이동" 여러 줄 → items[] */
 function parseItems(text) {
@@ -68,54 +39,18 @@ export function initLegendSection(state) {
   const content = document.getElementById("inspector-content");
   if (!content) return;
 
-  const body = document.createElement("div");
-  body.className = "insp-body";
-
-  // ----- 항목 -----
-  const itemsRow = row("항목");
-  itemsRow.style.alignItems = "flex-start";
-  const itemsTa = document.createElement("textarea");
-  itemsTa.className = "insp-input";
-  itemsTa.rows = 5;
-  itemsTa.style.flex = "1";
-  itemsTa.style.resize = "vertical";
-  itemsTa.style.fontFamily = "IBM Plex Mono, monospace";
-  itemsTa.placeholder = "dash|B의 이동";
-  itemsRow.title =
-    "한 줄에 한 항목: 견본|설명\n" +
-    `견본: ${LEGEND_SAMPLES.join(" · ")}\n` +
-    "예) dash|B의 이동";
-  itemsRow.appendChild(itemsTa);
-  body.appendChild(itemsRow);
-
-  // ----- 배치 -----
-  const dirRow = row("배치");
-  const dirSel = document.createElement("select");
-  dirSel.className = "insp-input";
-  DIRECTIONS.forEach(([v, t]) => {
-    const o = document.createElement("option");
-    o.value = v; o.textContent = t;
-    dirSel.appendChild(o);
+  const form = mountScienceFields("legend", {
+    itemsTa: {
+      type: "textarea", label: "항목", placeholder: "dash|B의 이동", rows: 5,
+      title: `한 줄에 한 항목: 견본|설명\n견본: ${LEGEND_SAMPLES.join(" · ")}\n예) dash|B의 이동`,
+    },
+    dirSel: { type: "select", label: "배치", options: DIRECTIONS, title: "가로로 두면 항목을 한 줄에 나란히 늘어놓습니다." },
+    bdCb: { type: "checkbox", label: "테두리" },
+    padInp: { type: "number", label: "여백", step: 0.2, min: 0, unit: "mm", title: "상자 안쪽 여백입니다." },
+    swInp: { type: "number", label: "견본 길이", step: 0.5, min: 0.5, unit: "mm", title: "왼쪽 견본(선·네모)의 길이입니다." },
+    fsInp: { type: "number", label: "글자 크기", step: 0.1, min: 0.5, unit: "mm" },
   });
-  dirRow.appendChild(dirSel);
-  dirRow.title = "가로로 두면 항목을 한 줄에 나란히 늘어놓습니다.";
-  body.appendChild(dirRow);
-
-  // ----- 테두리 -----
-  const bdRow = row("테두리");
-  const bdCb = document.createElement("input");
-  bdCb.type = "checkbox";
-  bdRow.appendChild(bdCb);
-  body.appendChild(bdRow);
-
-  // ----- 수치 -----
-  const padInp = numRow(body, "여백", 0.2, 0, "mm", "상자 안쪽 여백입니다.");
-  const swInp = numRow(body, "견본 길이", 0.5, 0.5, "mm", "왼쪽 견본(선·네모)의 길이입니다.");
-  const fsInp = numRow(body, "글자 크기", 0.1, 0.5, "mm", null);
-
-  const section = makeSection("범례", body);
-  section.style.display = "none";
-  content.appendChild(section);
+  const { itemsTa, dirSel, bdCb, padInp, swInp, fsInp } = form.inputs;
 
   function selected() {
     const s = state.get();
@@ -167,8 +102,7 @@ export function initLegendSection(state) {
 
   function sync() {
     const o = selected();
-    if (!o) { section.style.display = "none"; return; }
-    section.style.display = "";
+    if (!o) return;
     // 편집 중인 칸은 건드리지 않는다(입력 중 커서가 튀는 것 방지).
     if (document.activeElement !== itemsTa) itemsTa.value = formatItems(o.items);
     if (document.activeElement !== dirSel) dirSel.value = o.direction === "horizontal" ? "horizontal" : "vertical";

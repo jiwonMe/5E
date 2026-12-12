@@ -8,66 +8,26 @@
  */
 
 import { jsonClone } from "../json-clone.js?v=1.7.0-four-session-integration";
-import { makeSection } from "./widgets.js?v=1.7.0-four-session-integration";
+import { mountScienceFields } from "./widgets.js?v=1.7.0-four-session-integration";
 import { groundArcRadius } from "../render.js?v=1.7.0-four-session-integration";
-
-function row(labelText) {
-  const r = document.createElement("div");
-  r.className = "insp-row";
-  const l = document.createElement("label");
-  l.className = "insp-field-label";
-  l.textContent = labelText;
-  r.appendChild(l);
-  return r;
-}
 
 export function initGroundArcSection(state) {
   const content = document.getElementById("inspector-content");
   if (!content) return;
 
-  const body = document.createElement("div");
-  body.className = "insp-body";
-
-  const sweepRow = row("벌림각");
-  const sweepInp = document.createElement("input");
-  sweepInp.type = "number";
-  sweepInp.step = "5";
-  sweepInp.min = "-360";
-  sweepInp.max = "360";
-  sweepInp.className = "insp-input";
-  const sweepUnit = document.createElement("span");
-  sweepUnit.className = "insp-unit";
-  sweepUnit.textContent = "°";
-  sweepRow.appendChild(sweepInp);
-  sweepRow.appendChild(sweepUnit);
-  sweepRow.title = "음수를 넣으면 반대 방향으로 돕니다.";
-  body.appendChild(sweepRow);
-
-  const radRow = row("반지름(바닥)");
-  const radOut = document.createElement("span");
-  radOut.className = "insp-unit";
-  radOut.style.flex = "1";
-  radOut.style.textAlign = "right";
-  radRow.appendChild(radOut);
-  radRow.title = "중심 핸들과 시작점 핸들을 끌어 바꿉니다.\n화면상 길이가 아니라 바닥에서 잰 실제 길이입니다.";
-  body.appendChild(radRow);
-
-  const dashRow = row("점선");
-  const dashCb = document.createElement("input");
-  dashCb.type = "checkbox";
-  dashRow.appendChild(dashCb);
-  body.appendChild(dashRow);
-
-  const radiiRow = row("반지름 선 표시");
-  const radiiCb = document.createElement("input");
-  radiiCb.type = "checkbox";
-  radiiRow.appendChild(radiiCb);
-  radiiRow.title = "중심에서 호의 양 끝으로 점선을 긋습니다.\n'이 거리가 d다'를 분명히 할 때 씁니다.";
-  body.appendChild(radiiRow);
-
-  const section = makeSection("평면 위 원호", body);
-  section.style.display = "none";
-  content.appendChild(section);
+  const form = mountScienceFields("groundarc", {
+    sweepInp: {
+      type: "number", label: "벌림각", step: 5, min: -360, max: 360, unit: "°",
+      title: "음수를 넣으면 반대 방향으로 돕니다.",
+    },
+    radOut: {
+      type: "output", label: "반지름(바닥)", className: "insp-unit",
+      title: "중심 핸들과 시작점 핸들을 끌어 바꿉니다.\n화면상 길이가 아니라 바닥에서 잰 실제 길이입니다.",
+    },
+    dashCb: { type: "checkbox", label: "점선" },
+    radiiCb: { type: "checkbox", label: "반지름 선 표시", title: "중심에서 호의 양 끝으로 점선을 긋습니다.\n'이 거리가 d다'를 분명히 할 때 씁니다." },
+  });
+  const { sweepInp, radOut, dashCb, radiiCb } = form.inputs;
 
   function selected() {
     const s = state.get();
@@ -105,8 +65,7 @@ export function initGroundArcSection(state) {
 
   function sync() {
     const o = selected();
-    if (!o) { section.style.display = "none"; return; }
-    section.style.display = "";
+    if (!o) return;
     if (document.activeElement !== sweepInp) sweepInp.value = Number.isFinite(o.sweep) ? o.sweep : 90;
     radOut.textContent = `${Math.round(groundArcRadius(o) * 10) / 10} mm`;
     dashCb.checked = o.dashed !== false;

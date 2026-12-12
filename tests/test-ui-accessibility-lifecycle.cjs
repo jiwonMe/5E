@@ -82,9 +82,9 @@ test('characterization: mode switch keeps the approved three choices and quiet i
 test('characterization: pointer focus remains deliberately quiet', () => {
   const css = read('css/style.css');
   assert.match(cssRule(css, '#canvas.pointer-focused'), /outline:\s*none/);
-  const main = read('js/main.js');
-  assert.match(main, /svg\.classList\.add\("pointer-focused"\)/);
-  assert.match(main, /svg\.addEventListener\("blur", \(\) => svg\.classList\.remove\("pointer-focused"\)/);
+  const scene = read('src/image/presentation/scene.ts');
+  assert.match(scene, /svg\.classList\.add\('pointer-focused'\)/);
+  assert.match(scene, /svg\.addEventListener\(\s*'blur',\s*\(\) => svg\.classList\.remove\('pointer-focused'\)/);
 });
 
 if (!characterizeOnly) {

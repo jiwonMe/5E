@@ -38,163 +38,85 @@ export function levelToHex(v) {
   return `#${h}${h}${h}`;
 }
 
-/* ===== Reusable color picker widget =====
- * onInput(level) — fires continuously on drag / swatch click
- * onStart()      — fires at drag/click start, before any state change (for snapshot)
- * onCommit()     — fires at drag end / swatch click end (push undo snapshot here)
- */
-export function makeColorPicker(onInput, onStart, onCommit, labels = null) {
-  const root = document.createElement("div");
-  root.className = "cp-root";
+// 독립 편집기는 문서 없이도 생성되므로 앱의 React 뷰는 시작 시점에 연결한다.
+let inspectorWidgets;
+export function installInspectorWidgets(views) { inspectorWidgets = views; }
 
-  const palette = document.createElement("div");
-  palette.className = "cp-palette";
-
-  // Slider + numeric box live on one row (number is right-aligned next to the bar).
-  const barRow = document.createElement("div");
-  barRow.className = "cp-bar-row";
-  const barWrap = document.createElement("div");
-  barWrap.className = "cp-bar-wrap";
-  const bar = document.createElement("div");
-  bar.className = "cp-bar";
-  const handle = document.createElement("div");
-  handle.className = "cp-handle";
-  barWrap.appendChild(bar);
-  barWrap.appendChild(handle);
-
-  // Numeric level input. Shown value = "darkness" 0..255 (0 = white, 255 = black),
-  // which is the inverse of the internal grayscale level (0 = black, 255 = white)
-  // used by the renderer — so saved-file/render semantics stay untouched.
-  const numInput = document.createElement("input");
-  numInput.type = "number";
-  numInput.min = "0";
-  numInput.max = "255";
-  numInput.step = "1";
-  numInput.className = "cp-num-input";
-
-  barRow.appendChild(barWrap);
-  barRow.appendChild(numInput);
-  // 이름표(승인 시안 속성칸두모드: 「선 색」「진하기」). 아이콘만 모드에서는 아이콘으로 바뀐다.
-  if (labels) {
-    for (const [host, text] of [[palette, labels.swatch], [barRow, labels.bar]]) {
-      if (!text) continue;
-      const lbl = document.createElement("span");
-      lbl.className = "insp-field-label cp-label";
-      lbl.textContent = text;
-      host.prepend(lbl);
-    }
-  }
-
-  root.appendChild(palette);
-  root.appendChild(barRow);
-
-  let _level = 0;
-
-  function setLevel(v, fire) {
-    _level = Math.round(Math.max(0, Math.min(255, v)));
-    handle.style.opacity = "";
-    const pct = (1 - _level / 255) * 100; // left=white=255, right=black=0
-    handle.style.left = `${pct}%`;
-    // Don't clobber the field while the user is typing in it.
-    if (document.activeElement !== numInput) numInput.value = 255 - _level;
-    if (fire && onInput) onInput(_level);
-  }
-
-  // Numeric box: type a darkness value (0=white..255=black), apply on Enter/blur.
-  numInput.addEventListener("focus", () => { if (onStart) onStart(); });
-  function applyNum() {
-    const raw = parseInt(numInput.value, 10);
-    if (!isFinite(raw)) return;
-    const darkness = Math.max(0, Math.min(255, raw));
-    numInput.value = darkness;           // reflect clamped/parsed value
-    setLevel(255 - darkness, true);      // darkness → internal level, render + fire
-  }
-  numInput.addEventListener("keydown", (e) => { if (e.key === "Enter") numInput.blur(); });
-  numInput.addEventListener("change", () => { applyNum(); if (onCommit) onCommit(); });
-
-  function levelFromX(e) {
-    const rect = bar.getBoundingClientRect();
-    const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    return Math.round((1 - pct) * 255);
-  }
-
-  // Palette swatches — 슬라이더와 같은 방향(왼쪽=흰색 → 오른쪽=검정)
-  [...GRAY_LEVELS].reverse().forEach((g) => {
-    const sw = document.createElement("div");
-    sw.className = "cp-swatch";
-    sw.style.background = levelToHex(g);
-    sw.addEventListener("mousedown", (e) => {
-      e.preventDefault();
-      if (onStart) onStart();
-      setLevel(g, true);
-      if (onCommit) onCommit();
-    });
-    palette.appendChild(sw);
-  });
-
-  // Bar and handle share the same drag handler
-  function startBarDrag(e) {
-    e.preventDefault();
-    if (onStart) onStart();      // capture snapshot BEFORE first change
-    _dragging = true;            // suppress populate() re-entry during drag
-    setLevel(levelFromX(e), true);
-
-    function onMove(e2) { setLevel(levelFromX(e2), true); }
-    function onUp() {
-      _dragging = false;
-      if (onCommit) onCommit();  // push undo snapshot
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-    }
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
-  }
-
-  bar.addEventListener("mousedown", startBarDrag);
-  handle.addEventListener("mousedown", startBarDrag);
-
-  return {
-    el: root,
-    setValue(v) { setLevel(v, false); },
-    // 여러 개를 골랐는데 값이 서로 다를 때: 숫자 칸은 비우고 「–」, 손잡이는 흐리게.
-    setMixed() {
-      handle.style.opacity = "0.35";
-      if (document.activeElement !== numInput) numInput.value = "";
-      numInput.placeholder = "\u2013";
-    },
-    setDisabled(flag) {
-      root.style.opacity = flag ? "0.4" : "";
-      root.style.pointerEvents = flag ? "none" : "";
-      numInput.disabled = !!flag;
-    },
-  };
+export function mountScienceFields(title, schema) {
+  return inspectorWidgets.bindFields(title, schema);
 }
 
-/* ----- Collapsible section wrapper ----- */
-export function makeTextDetailButton(onEdit) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "insp-text-detail-btn";
-  button.dataset.textDetailEdit = "";
-  button.title = "텍스트 상세 편집 · 글꼴, 기호, 수식";
-  button.setAttribute("aria-label", "텍스트 상세 편집");
-  button.setAttribute("aria-haspopup", "dialog");
-  button.innerHTML = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 15.5 6 4.5l3.5 11M3.7 12h4.6M11 16l.7-3.3 5-5a1.4 1.4 0 0 1 2 2l-5 5L11 16Zm4.5-7.1 2 2"/></svg>';
-  button.addEventListener("keydown", (event) => {
-    // Preserve native button activation; canvas Enter/Space shortcuts must not
-    // intercept a focused inspector control.
-    if (event.key === "Enter" || event.code === "Space") event.stopPropagation();
+export function makeColorPicker(onInput, onStart, onCommit, labels) {
+  return inspectorWidgets.makeColorPicker({
+    colors: [...GRAY_LEVELS].reverse().map(level => ({ level, hex: levelToHex(level) })),
+    labels, start: onStart, change: onInput, commit: onCommit,
+    dragging: active => { _dragging = active; },
   });
-  button.addEventListener("click", (event) => {
-    // A button inside summary opens the editor, without collapsing the section.
-    event.preventDefault();
-    event.stopPropagation();
-    onEdit();
-  });
-  return button;
+}
+
+// 단일 과학 도구를 독립 문서에서 실행할 때도 같은 필드 정의와 확정 규칙을 쓴다.
+function standaloneForm(title, { fields, plain }) {
+  const body = document.createElement("div");
+  if (!plain) body.className = "insp-body";
+  const rows = {}, labels = {}, inputs = {};
+  for (const [key, field] of Object.entries(fields)) {
+    if (field.type === "hint") {
+      const hint = inputs[key] = document.createElement("p");
+      hint.className = "insp-hint";
+      hint.dataset.liteControl = field.liteControl;
+      hint.textContent = field.label;
+      body.appendChild(hint);
+      continue;
+    }
+    const row = rows[key] = document.createElement("div");
+    row.className = "insp-row";
+    if (field.liteControl) row.dataset.liteControl = field.liteControl;
+    if (field.title) row.title = field.title;
+    const label = labels[key] = document.createElement("label");
+    label.className = "insp-field-label";
+    label.textContent = field.label;
+    if (field.type !== "button" && !field.labelAfter) row.appendChild(label);
+    for (const part of field.parts ?? [field]) {
+      const tag = ["select", "button", "textarea"].includes(part.type) ? part.type : "input";
+      const input = inputs[part.name ?? key] = document.createElement(tag);
+      if (tag === "input" || tag === "button") input.type = part.type;
+      input.className = field.className ?? (["checkbox", "range"].includes(part.type) ? "" : "insp-input");
+      if (tag === "button") input.textContent = field.label;
+      for (const k of ["min", "max", "step", "rows", "placeholder", "maxLength"]) {
+        if (field[k] != null) input[k] = field[k];
+      }
+      for (const k of ["labControl", "labAction", "benchControl"]) {
+        if (field[k]) input.dataset[k] = field[k];
+      }
+      if (field.labControl || field.benchControl) input.setAttribute("aria-label", field.label);
+      for (const [value, text] of field.options || []) {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = text;
+        input.appendChild(option);
+      }
+      row.appendChild(input);
+    }
+    if (field.labelAfter) row.appendChild(label);
+    if (field.unit) {
+      const unit = document.createElement("span");
+      unit.className = "insp-unit";
+      unit.textContent = field.unit;
+      row.appendChild(unit);
+    }
+    body.appendChild(row);
+  }
+  return { rows, inputs, labels, section: makeSection(title, body) };
 }
 
 export function makeSection(title, bodyEl) {
+  if (bodyEl.fields) {
+    return inspectorWidgets
+      ? inspectorWidgets.bindFields(bodyEl.id ?? title, bodyEl.fields, bodyEl.plain)
+      : standaloneForm(title, bodyEl);
+  }
+  if (inspectorWidgets) return inspectorWidgets.bindSection(title, bodyEl);
+  // 개별 편집기만 쓰는 환경에서는 상위 React 패널이 없다.
   const details = document.createElement("details");
   details.open = true;
   details.className = "insp-section";

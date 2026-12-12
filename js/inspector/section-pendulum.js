@@ -14,21 +14,16 @@ export function buildPendulumSection(ctx) {
    * 중앙잔상 / 대칭잔상 / 길이표시 toggles + the 길이라벨 text (rendered as a physics
    * quantity label — see render.js renderPendulum, which reuses makeUprightLabel
    * with labelType "quantity", exactly like line/dimension labels). */
-  const secPendBody = document.createElement("div");
-  addEndpointControls(secPendBody, state, "pendulum", true);
-
-  function makePendCheckbox(labelText, prop) {
-    const row = document.createElement("div");
-    row.className = "insp-row";
-    const cb = document.createElement("input");
-    cb.type = "checkbox";
-    cb.className = "insp-cb";
-    const lbl = document.createElement("label");
-    lbl.className = "insp-field-label";
-    lbl.textContent = labelText;
-    row.appendChild(cb);
-    row.appendChild(lbl);
-    secPendBody.appendChild(row);
+  const toggle = label => ({ type: "checkbox", label, labelAfter: true, className: "insp-cb" });
+  const { section: secPend, inputs, rows } = addEndpointControls(makeSection, state, "pendulum", {
+    showCenterGhost: toggle("중앙잔상"),
+    showSymmetricGhost: toggle("대칭잔상"),
+    showLengthLabel: toggle("길이표시"),
+    lengthLabel: { type: "text", label: "길이라벨" },
+    bobRadius: { type: "number", label: "추 반지름", step: 0.1, min: 0.5, unit: "mm" },
+  });
+  function bindPendCheckbox(prop) {
+    const row = rows[prop], cb = inputs[prop];
     cb.addEventListener("change", () => {
       const s = state.get();
       if (!(s.selectedIds || []).length) return;
@@ -44,21 +39,12 @@ export function buildPendulumSection(ctx) {
     return { row, cb };
   }
 
-  const pendCenterCb = makePendCheckbox("중앙잔상", "showCenterGhost");
-  const pendSymCb    = makePendCheckbox("대칭잔상", "showSymmetricGhost");
-  const pendLenCb    = makePendCheckbox("길이표시", "showLengthLabel");
+  const pendCenterCb = bindPendCheckbox("showCenterGhost");
+  const pendSymCb = bindPendCheckbox("showSymmetricGhost");
+  const pendLenCb = bindPendCheckbox("showLengthLabel");
+  const { lengthLabel: pendLabelRow, bobRadius: pendBobRow } = rows;
+  const { lengthLabel: pendLabelInp, bobRadius: pendBobInp } = inputs;
 
-  const pendLabelRow = document.createElement("div");
-  pendLabelRow.className = "insp-row";
-  const pendLabelLbl = document.createElement("label");
-  pendLabelLbl.className = "insp-field-label";
-  pendLabelLbl.textContent = "길이라벨";
-  const pendLabelInp = document.createElement("input");
-  pendLabelInp.type = "text";
-  pendLabelInp.className = "insp-input";
-  pendLabelRow.appendChild(pendLabelLbl);
-  pendLabelRow.appendChild(pendLabelInp);
-  secPendBody.appendChild(pendLabelRow);
   function commitPendLabel() {
     const s = state.get();
     const ids = s.selectedIds || [];
@@ -78,23 +64,6 @@ export function buildPendulumSection(ctx) {
 
   /* 추 반지름(mm) — 렌더러는 원래 bobRadius 를 읽는데(자동값 우선순위: 저장값 > 길이 비례)
    * 조절 UI가 없었다(2026-07-31 교사 요구). 비우면 자동으로 돌아간다. */
-  const pendBobRow = document.createElement("div");
-  pendBobRow.className = "insp-row";
-  const pendBobLbl = document.createElement("label");
-  pendBobLbl.className = "insp-field-label";
-  pendBobLbl.textContent = "추 반지름";
-  const pendBobInp = document.createElement("input");
-  pendBobInp.type = "number";
-  pendBobInp.step = "0.1";
-  pendBobInp.min = "0.5";
-  pendBobInp.className = "insp-input";
-  const pendBobUnit = document.createElement("span");
-  pendBobUnit.className = "insp-unit";
-  pendBobUnit.textContent = "mm";
-  pendBobRow.appendChild(pendBobLbl);
-  pendBobRow.appendChild(pendBobInp);
-  pendBobRow.appendChild(pendBobUnit);
-  secPendBody.appendChild(pendBobRow);
   function commitPendBob() {
     const s = state.get();
     const ids = s.selectedIds || [];
@@ -114,8 +83,6 @@ export function buildPendulumSection(ctx) {
   }
   pendBobInp.addEventListener("keydown", (e) => { if (e.key === "Enter") pendBobInp.blur(); });
   pendBobInp.addEventListener("blur", commitPendBob);
-
-  const secPend = makeSection("진자", secPendBody);
 
   return { secPend, pendCenterCb, pendSymCb, pendLenCb, pendLabelRow, pendLabelInp,
            pendBobRow, pendBobInp };

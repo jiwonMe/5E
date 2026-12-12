@@ -9,8 +9,15 @@ import { SPRING_DEFAULTS } from "../render/spring.js?v=1.7.0-four-session-integr
 
 export function buildSpringSection(ctx) {
   const { state } = ctx;
-  const body = document.createElement("div");
-  addEndpointControls(body, state, "spring", false);
+  const fields = {
+    springStyle: { type: "select", label: "종류", options: [["helix", "나선(용수철)"], ["line", "실선(실·줄)"]] },
+    turns: { type: "number", label: "감은 수", min: 3, max: 40, step: 1 },
+    radius: { type: "number", label: "반지름(mm)", min: 0.2, max: 20, step: 0.1 },
+    leadLength: { type: "number", label: "끝단 길이(mm)", min: 0, max: 20, step: 0.5 },
+    dash: { type: "select", label: "선 종류", options: [["solid", "실선"], ["dashed", "점선"]] },
+  };
+  const { section: secSpring, inputs } = addEndpointControls(makeSection, state, "spring", fields);
+  const { springStyle: styleSel, turns: turnsInp, radius: radiusInp, leadLength: leadInp, dash: dashSel } = inputs;
 
   // 선택된 용수철 하나에 필드 하나를 커밋한다(Undo 1스텝).
   function commit(prop, value) {
@@ -42,18 +49,9 @@ export function buildSpringSection(ctx) {
     });
   }
 
-  function numberRow(labelText, prop, { min, max, step }) {
-    const row = document.createElement("div");
-    row.className = "insp-row";
-    const lbl = document.createElement("label");
-    lbl.className = "insp-field-label";
-    lbl.textContent = labelText;
-    const inp = document.createElement("input");
-    inp.type = "number";
-    inp.className = "insp-input";
-    inp.min = min; inp.max = max; inp.step = step;
-    row.appendChild(lbl); row.appendChild(inp);
-    body.appendChild(row);
+  for (const prop of ["turns", "radius", "leadLength"]) {
+    const { min, max } = fields[prop];
+    const inp = inputs[prop];
     const fire = () => {
       const v = Number(inp.value);
       if (!Number.isFinite(v)) return;
@@ -61,38 +59,13 @@ export function buildSpringSection(ctx) {
     };
     inp.addEventListener("input", fire);
     inp.addEventListener("change", fire);
-    return inp;
   }
-
-  function selectRow(labelText, options, onPick) {
-    const row = document.createElement("div");
-    row.className = "insp-row";
-    const lbl = document.createElement("label");
-    lbl.className = "insp-field-label";
-    lbl.textContent = labelText;
-    const sel = document.createElement("select");
-    sel.className = "insp-input";
-    options.forEach(([v, t]) => {
-      const op = document.createElement("option");
-      op.value = v; op.textContent = t;
-      sel.appendChild(op);
-    });
-    row.appendChild(lbl); row.appendChild(sel);
-    body.appendChild(row);
-    sel.addEventListener("change", () => onPick(sel.value));
-    return sel;
-  }
-
-  // 종류: 나선(용수철) / 실선(실·줄) — 같은 도구에서 종류만 바꾸면 실이 된다.
-  const styleSel = selectRow("종류", [["helix", "나선(용수철)"], ["line", "실선(실·줄)"]],
-    (v) => { commit("springStyle", v); syncStyleRows(v); });
-
-  const turnsInp = numberRow("감은 수", "turns", { min: 3, max: 40, step: 1 });
-  const radiusInp = numberRow("반지름(mm)", "radius", { min: 0.2, max: 20, step: 0.1 });
-  const leadInp = numberRow("끝단 길이(mm)", "leadLength", { min: 0, max: 20, step: 0.5 });
-
-  // 선 종류: 실선 / 점선. 5E 공용 dash 필드를 그대로 쓴다(다른 도형과 조작이 같아진다).
-  const dashSel = selectRow("선 종류", [["solid", "실선"], ["dashed", "점선"]], (v) => {
+  styleSel.addEventListener("change", () => {
+    commit("springStyle", styleSel.value);
+    syncStyleRows(styleSel.value);
+  });
+  dashSel.addEventListener("change", () => {
+    const v = dashSel.value;
     // dashLength·dashGap을 따로 commit하면 Undo가 두 번 걸린다 → 한 번에 넣는다.
     commitMany({ dashLength: v === "dashed" ? 1.2 : 0, dashGap: v === "dashed" ? 0.8 : 0 });
   });
@@ -102,8 +75,6 @@ export function buildSpringSection(ctx) {
     const hide = style === "line";
     [turnsInp, radiusInp].forEach((inp) => { inp.closest(".insp-row").hidden = hide; });
   }
-
-  const secSpring = makeSection("용수철", body);
 
   // 선택이 바뀔 때 인스펙터가 호출한다 — 현재 값으로 입력칸을 채운다.
   function syncSpring(o) {

@@ -1,7 +1,7 @@
 import {embedEditablePng,readEditablePng} from './editable-png.js?v=1.7.0-four-session-integration';
 import {getContentBounds} from './svg-export.js?v=1.7.0-four-session-integration';
 import {syncAppLock} from './app-lock.js?v=1.7.0-four-session-integration';
-import {isHandoffAction, deliverHandoff} from './generated/workspace.js';
+import {isHandoffAction, deliverHandoff} from './generated/workspace.js?v=1.7.0-four-session-integration';
 // PATHFIX(11-20): AI 오류를 출제 칸에 영어 원문(「Error invoking remote method …」) 대신 한국어로 보내고, 설치판 오류 기록에 남긴다.
 import {aiErrorText,aiErrorCode,reportAiError} from './ai-error-copy.js?v=1.7.0-four-session-integration';
 const aiFail=(where,error)=>{reportAiError(where,error);return aiErrorText(error);};

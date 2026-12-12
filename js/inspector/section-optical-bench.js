@@ -3,8 +3,23 @@ import { makeSection } from "./widgets.js?v=1.7.0-four-session-integration";
 import { isOpticalBench, opticalBenchSettings, changeOpticalBench } from "../optical-bench.js?v=1.7.0-four-session-integration";
 
 export function buildOpticalBenchSection({state}) {
-  const body=document.createElement("div");body.className="insp-body";
-  const section=makeSection("광학대 조건",body);section.dataset.liteSection="optical-bench";
+  const position = (label, min = 0) => ({ type: "number", label, min, max: 1000, step: 0.01 });
+  const schema = {
+    benchMode: { type: "select", label: "실험 구성", options: [["slit", "레이저·이중 슬릿"], ["lens", "광원·볼록 렌즈"]] },
+    railLength: position("레일 길이(m)", 0.2),
+    sourcePosition: position("레이저 위치(m)"),
+    elementPosition: position("슬릿 위치(m)"),
+    screenPosition: position("스크린 위치(m)"),
+    elementScreenDistance: position("슬릿–스크린 거리(m)"),
+  };
+  const controls = Object.entries(schema).map(([key, field]) =>
+    [key, { ...field, liteControl: "bench-" + key, benchControl: key }]);
+  const { section, labels, inputs } = makeSection("광학대 조건", { fields: {
+    ...Object.fromEntries(controls),
+    hint: { type: "hint", liteControl: "bench-help",
+      label: "위치는 레일 왼쪽 끝 기준입니다. 거리 입력은 스크린을 부품 오른쪽으로 배치합니다. 파란 점을 끌어 위치를 바꿀 수도 있습니다." },
+  } });
+  section.dataset.liteSection = "optical-bench";
   const fields=[];
   const selected=()=>{const s=state.get();return s.selectedIds?.length===1?s.objects.find(o=>o.id===s.selectedIds[0]):null;};
   function commit(key,value) {
@@ -15,28 +30,16 @@ export function buildOpticalBenchSection({state}) {
     state.update(s=>{const target=s.objects.find(x=>x.id===o.id);if(!target||target.locked)return;
       s.undoStack.push(snapshot);s.redoStack=[];Object.assign(target,next);});
   }
-  function row(label,key,options) {
-    const r=document.createElement("div");r.className="insp-row";r.dataset.liteControl="bench-"+key;
-    const l=document.createElement("label");l.className="insp-field-label";l.textContent=label;r.appendChild(l);
-    const inp=document.createElement(options?"select":"input");inp.className="insp-input";
-    inp.setAttribute("aria-label",label);inp.dataset.benchControl=key;
-    if(options)for(const [value,text] of options){const op=document.createElement("option");op.value=value;op.textContent=text;inp.appendChild(op);}
-    else {inp.type="number";inp.min=0;inp.max=1000;inp.step=.01;}
+  for (const [key, { options }] of controls) {
+    const inp = inputs[key];
     const apply=()=>{if(!options&&!inp.value.trim())return;
       const value=options?inp.value:Number(inp.value);if(!options&&!Number.isFinite(value))return;
       commit(key,value);sync(selected(),true);};
     inp.addEventListener("change",apply);
     inp.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();apply();}});
     inp.addEventListener("blur",()=>sync(selected(),true));
-    r.appendChild(inp);body.appendChild(r);fields.push({r,l,inp,key});return inp;
+    fields.push({ l: labels[key], inp, key });
   }
-  row("실험 구성","benchMode",[["slit","레이저·이중 슬릿"],["lens","광원·볼록 렌즈"]]);
-  row("레일 길이(m)","railLength").min=.2;
-  row("레이저 위치(m)","sourcePosition");row("슬릿 위치(m)","elementPosition");row("스크린 위치(m)","screenPosition");
-  row("슬릿–스크린 거리(m)","elementScreenDistance");
-  const hint=document.createElement("p");hint.className="insp-hint";
-  hint.dataset.liteControl="bench-help";
-  hint.textContent="위치는 레일 왼쪽 끝 기준입니다. 거리 입력은 스크린을 부품 오른쪽으로 배치합니다. 파란 점을 끌어 위치를 바꿀 수도 있습니다.";body.appendChild(hint);
   function sync(o,force=false) {
     section.style.display=isOpticalBench(o)?"":"none";if(!isOpticalBench(o))return;
     const settings=opticalBenchSettings(o),lens=settings.benchMode==="lens";

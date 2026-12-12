@@ -1,44 +1,11 @@
-/* ===== INSPECTOR — shared context (DOM roots + helper closures) =====
- * Extracted verbatim from initInspector() in js/inspector.js (v0.44.0 split).
- * createInspectorContext(state) bundles the inspector DOM roots and the
- * helper closures shared by the section builders (snapshots, label-row
- * builders, single-object commit helper). */
+/* 도형별 편집기의 라벨 입력과 실행 취소 이력. */
 
 import { jsonClone } from "../json-clone.js?v=1.7.0-four-session-integration";
 import { ptToMm, MIN_TEXT_PT, OBJECT_LABEL_TYPES } from "../state.js?v=1.7.0-four-session-integration";
 
-export function createInspectorContext(state) {
-  const emptyEl   = document.getElementById("inspector-empty");
-  const contentEl = document.getElementById("inspector-content");
-  if (!emptyEl || !contentEl) return;
-  const root = emptyEl.parentElement;
-
-  /* ----- shared 라벨 크기 row builder (Group 6 task 6) -----
-   * A "라벨 크기" number input in points; stores obj.labelSize in world mm.
-   * `applies(o)` guards which selected object types accept the edit (line vs box).
-   * Returns { row, num } so callers can append it and sync its value in populate(). */
-  function makeLabelSizeRow(applies, labelText = "라벨 크기", prop = "labelSize") {
-    const row = document.createElement("div");
-    row.className = "insp-row";
-    const lbl = document.createElement("label");
-    lbl.className = "insp-field-label";
-    lbl.textContent = labelText;
-    const num = document.createElement("input");
-    num.type = "number";
-    num.min = String(MIN_TEXT_PT);
-    num.max = "400";
-    num.step = "1";
-    num.className = "insp-input";
-    // 'pt' 단위를 박스 안(오른쪽)에 표시 — 다른 입력 박스와 폭·모양 통일
-    const wrap = document.createElement("span");
-    wrap.style.cssText = "position:relative;display:block;min-width:0;";
-    num.style.cssText = "width:100%;box-sizing:border-box;padding-right:24px;";
-    const unit = document.createElement("span");
-    unit.textContent = "pt";
-    unit.style.cssText = "position:absolute;right:8px;top:50%;transform:translateY(-50%);" +
-      "font-size: 10px;color:var(--text-secondary);pointer-events:none;";
-    wrap.appendChild(num); wrap.appendChild(unit);
-    row.appendChild(lbl); row.appendChild(wrap);
+export function createInspectorContext(state, rows) {
+  function makeLabelSizeRow(applies, key, prop = "labelSize") {
+    const { row, input: num } = rows[key];
     // 숫자만 입력해도 즉시 반영: input마다 적용하되 Undo 스냅샷은 편집 세션당 1회
     let editSnap = null;
     const applySize = (pushUndo) => {
@@ -66,25 +33,8 @@ export function createInspectorContext(state) {
     return OBJECT_LABEL_TYPES.includes(value) ? value : fallback;
   }
 
-  function makeLabelTypeRow(applies, fallback = "quantity") {
-    const row = document.createElement("div");
-    row.className = "insp-row";
-    const lbl = document.createElement("label");
-    lbl.className = "insp-field-label";
-    lbl.textContent = "라벨 종류";
-    const sel = document.createElement("select");
-    sel.className = "insp-input";
-    [
-      ["quantity", "물리량"],
-      ["label", "라벨"],
-    ].forEach(([value, text]) => {
-      const opt = document.createElement("option");
-      opt.value = value;
-      opt.textContent = text;
-      sel.appendChild(opt);
-    });
-    row.appendChild(lbl);
-    row.appendChild(sel);
+  function makeLabelTypeRow(applies, key, fallback = "quantity") {
+    const { row, input: sel } = rows[key];
     sel.addEventListener("change", () => {
       const s = state.get();
       const id = (s.selectedIds || [])[0];
@@ -142,18 +92,10 @@ export function createInspectorContext(state) {
     });
   }
 
-  // Snapshot that does NOT depend on selection: snapBefore() returns null when
-  // nothing is selected, but bg controls act with no canvas selection at all.
-  function snapObjectsAlways() { return jsonClone(state.get().objects); }
-
   return {
-    state,
-    emptyEl,
-    contentEl,
-    root,
+    state, rows,
     snapBefore,
     pushSnap,
-    snapObjectsAlways,
     setButtonDisabled,
     makeLabelSizeRow,
     makeLabelTypeRow,

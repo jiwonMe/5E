@@ -11,63 +11,24 @@
  */
 
 import { jsonClone } from "../json-clone.js?v=1.7.0-four-session-integration";
-import { makeSection } from "./widgets.js?v=1.7.0-four-session-integration";
+import { mountScienceFields } from "./widgets.js?v=1.7.0-four-session-integration";
 
 const DEFAULT_APEX = 14;
-
-function row(labelText) {
-  const r = document.createElement("div");
-  r.className = "insp-row";
-  const l = document.createElement("label");
-  l.className = "insp-field-label";
-  l.textContent = labelText;
-  r.appendChild(l);
-  return r;
-}
-
-function checkRow(labelText) {
-  const r = row(labelText);
-  const cb = document.createElement("input");
-  cb.type = "checkbox";
-  r.appendChild(cb);
-  return { row: r, cb };
-}
 
 export function initParabolaSection(state) {
   const content = document.getElementById("inspector-content");
   if (!content) return;
 
-  const body = document.createElement("div");
-  body.className = "insp-body";
-
-  const apexRow = row("최고 높이");
-  const apexInp = document.createElement("input");
-  apexInp.type = "number";
-  apexInp.min = "0";
-  apexInp.step = "1";
-  apexInp.className = "insp-input";
-  const apexUnit = document.createElement("span");
-  apexUnit.className = "insp-unit";
-  apexUnit.textContent = "mm";
-  apexRow.appendChild(apexInp);
-  apexRow.appendChild(apexUnit);
-  body.appendChild(apexRow);
-
-  const shadow = checkRow("바닥 점선");
-  shadow.row.title = "출발점과 도달점을 잇는 바닥 경로.\n이게 없으면 위로 간 건지 안쪽으로 간 건지 읽히지 않습니다.";
-  body.appendChild(shadow.row);
-
-  const dashed = checkRow("궤적 점선");
-  dashed.row.title = "기출의 궤적은 대부분 점선입니다.\n실제로 보이는 선이 아니라 '지나간 길'이기 때문입니다.";
-  body.appendChild(dashed.row);
-
-  const apexMark = checkRow("최고점 표시");
-  apexMark.row.title = "가장 높은 지점에 점을 찍고 바닥까지 수선을 내립니다.";
-  body.appendChild(apexMark.row);
-
-  const section = makeSection("포물선 궤적", body);
-  section.style.display = "none";
-  content.appendChild(section);
+  const form = mountScienceFields("parabola", {
+    apexInp: { type: "number", label: "최고 높이", step: 1, min: 0, unit: "mm" },
+    shadow: {
+      type: "checkbox", label: "바닥 점선",
+      title: "출발점과 도달점을 잇는 바닥 경로.\n이게 없으면 위로 간 건지 안쪽으로 간 건지 읽히지 않습니다.",
+    },
+    dashed: { type: "checkbox", label: "궤적 점선", title: "기출의 궤적은 대부분 점선입니다.\n실제로 보이는 선이 아니라 '지나간 길'이기 때문입니다." },
+    apexMark: { type: "checkbox", label: "최고점 표시", title: "가장 높은 지점에 점을 찍고 바닥까지 수선을 내립니다." },
+  });
+  const { apexInp, shadow, dashed, apexMark } = form.inputs;
 
   function selected() {
     const s = state.get();
@@ -96,26 +57,25 @@ export function initParabolaSection(state) {
     if (!(v >= 0)) return;
     commit((t) => { t.apex = v; });
   });
-  shadow.cb.addEventListener("change", () => {
-    commit((t) => { t.showShadow = shadow.cb.checked; });
+  shadow.addEventListener("change", () => {
+    commit((t) => { t.showShadow = shadow.checked; });
   });
-  apexMark.cb.addEventListener("change", () => {
-    commit((t) => { t.showApex = apexMark.cb.checked; });
+  apexMark.addEventListener("change", () => {
+    commit((t) => { t.showApex = apexMark.checked; });
   });
-  dashed.cb.addEventListener("change", () => {
-    commit((t) => { t.dashed = dashed.cb.checked; });
+  dashed.addEventListener("change", () => {
+    commit((t) => { t.dashed = dashed.checked; });
   });
 
   function sync() {
     const o = selected();
-    if (!o) { section.style.display = "none"; return; }
-    section.style.display = "";
+    if (!o) return;
     if (document.activeElement !== apexInp) {
       apexInp.value = Math.round((Number.isFinite(o.apex) ? o.apex : DEFAULT_APEX) * 10) / 10;
     }
-    shadow.cb.checked = o.showShadow !== false;
-    apexMark.cb.checked = !!o.showApex;
-    dashed.cb.checked = !!o.dashed;
+    shadow.checked = o.showShadow !== false;
+    apexMark.checked = !!o.showApex;
+    dashed.checked = !!o.dashed;
   }
 
   state.subscribe(sync);
