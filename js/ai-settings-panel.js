@@ -130,7 +130,8 @@ export function initAISettingsPanel(panel, { signal, canChoose = () => true, has
   window.addEventListener('resize', closeHelp, { signal });
   window.addEventListener('scroll', closeHelp, { signal, capture: true });
   panel.addEventListener('change', sync, { signal });
-  const observer = new MutationObserver(() => { sync(); if (panel.hidden) closeHelp(); });
+  // hidden을 해제할 때도 이 감시자가 호출되므로 화면에 다시 나타나기 전에 설정이 맞춰진다.
+  const observer = new MutationObserver(() => { if (panel.hidden) closeHelp(); else sync(); });
   observer.observe(panel, { subtree:true, childList:true, attributes:true,
     attributeFilter:['disabled','hidden','data-ai-busy','data-ai-sharing-mode'] });
   signal?.addEventListener('abort', () => { observer.disconnect(); closeHelp(); }, { once:true });

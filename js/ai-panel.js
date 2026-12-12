@@ -4246,6 +4246,8 @@ ${chatText}` : ''}`;
   }
   function acknowledgeVisibleResult(expectedCandidateId = null) {
     if (panel.hidden || panel.inert || document.hidden || busy || panel.dataset.aiLayout === 'source') return;
+    // 읽음으로 바꿀 결과가 없으면 작업 전환 중에 카드의 배치를 강제로 계산할 필요가 없다.
+    if (!pendingResult(taskTabs.get(activeTaskTabId))) return;
     const selected = selectedOutputItem();
     if (!selected?.card || selected.card.hidden || selected.card.closest('[hidden]') || !selected.card.getClientRects().length) return;
     if (expectedCandidateId && selected.id !== expectedCandidateId) return;

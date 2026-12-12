@@ -535,6 +535,7 @@ export function createTaskWorkspaces(state, initialize, setupWorkbench, { freshS
   }
   function activate(entry, { reveal = true } = {}) {
     if (!entry || entry.disposed || !entries.includes(entry)) return;
+    const previousPanel = active?.panel;
     const switchingVisible = reveal && active !== entry && active
       && !active.panel.hidden && !active.panel.inert;
     for (const item of entries) {
@@ -555,7 +556,7 @@ export function createTaskWorkspaces(state, initialize, setupWorkbench, { freshS
       else item.panel.hidden = !reveal || item !== entry;
     }
     active = entry;
-    window.dispatchEvent(new CustomEvent('5e:ai-workspace-activate', { detail: { panel: entry.panel, scope: entry.scope } }));
+    window.dispatchEvent(new CustomEvent('5e:ai-workspace-activate', { detail: { panel: entry.panel, previousPanel, scope: entry.scope } }));
     renderNavigation();
     saveSelection();
   }

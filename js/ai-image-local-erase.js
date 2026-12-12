@@ -408,7 +408,12 @@ export function createLocalImageEraseController({ panel, getTarget, findItem = n
   }, true);
   listen(panel, '5e:ai-candidate-select', () => setActive(false));
   listen(win, '5e:ai-task-change', () => setActive(false));
-  listen(win, '5e:ai-workspace-activate', () => setActive(false));
+  listen(win, '5e:ai-workspace-activate', event => {
+    // 떠나는 창과 새 창의 메모 드래그는 정리하되, 이미 닫힌 창의 도구까지 다시 그리지 않는다.
+    if (active || gesture || pending || event.detail?.previousPanel === panel || event.detail?.panel === panel) {
+      setActive(false);
+    }
+  });
   listen(win, 'blur', () => cancel());
   // 12-02 F175: 작업·판을 지우면 그 결과의 초안은 되살릴 길이 없다(getDraft가 결과를 찾아야 저장·취소가 된다).
   // 저장 안 한 편집을 셀 때 지금 없는 결과·바뀐 결과의 초안은 버려, 지운 작업 때문에 닫을 때마다 경고가 뜨지 않게 한다.
