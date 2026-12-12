@@ -10,10 +10,13 @@
     "node": ">=24.21.0 <25"
   },
   "scripts": {
+    "build:editor": "node scripts/build-editor.mjs",
+    "check:editor": "tsc --noEmit && node scripts/build-editor.mjs --check",
+    "test:editor": "tsx --test \"src/**/*.test.ts\" \"src/**/*.test.tsx\"",
     "exam": "node scripts/start-rhwp-exam.cjs",
     "desktop": "electron .",
     "test": "npm run test:unit",
-    "test:unit": "node desktop/run-unit-tests.cjs",
+    "test:unit": "npm run check:editor && npm run test:editor && node desktop/run-unit-tests.cjs",
     "test:browser": "node tests/run-browser-tests.cjs",
     "test:smoke-contract": "node --test tests/test-smoke-gate-contract.cjs && node tests/run-browser-tests.cjs --only test-smoke-contract-browser.cjs",
     "verify:release-identity": "node scripts/check-release-identity.cjs",
@@ -26,11 +29,23 @@
     "test:web-artifact": "node tests/test-web-publication-browser.cjs"
   },
   "devDependencies": {
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vanilla-extract/css": "1.21.3",
+    "@vanilla-extract/esbuild-plugin": "2.3.22",
+    "effect": "3.22.6",
     "electron": "44.11.5",
     "electron-builder": "26.15.3",
+    "esbuild": "0.27.7",
+    "fake-indexeddb": "6.2.9",
     "js-yaml": "4.3.2",
     "playwright": "1.62.1",
-    "pngjs": "7.0.0"
+    "pngjs": "7.0.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3"
   },
   "build": {
     "appId": "com.5e.editor",

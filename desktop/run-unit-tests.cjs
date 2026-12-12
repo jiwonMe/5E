@@ -19,10 +19,10 @@ if (files.length === 0) throw new Error("No unit tests were discovered");
 // 11-29: 작업 폴더에 꾸러미가 없으면 상위 폴더의 오래된 꾸러미를 집어 「Cannot find module」 실패가 여러 개 섞였다(이 맥에서만 실패 8개).
 // 검사를 돌리기 전에 package.json의 꾸러미가 이 작업 폴더에서 찾아지는지 먼저 보고, 빠졌으면 한 줄로 알리고 멈춘다.
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-const missing = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).filter((name) => {
-  try { return !require.resolve(`${name}/package.json`, { paths: [root] }).startsWith(path.join(root, "node_modules") + path.sep); }
-  catch { return true; }
-});
+// exports로 package.json을 숨기는 패키지도 있으므로 이 작업 폴더 안의 설치본을 직접 본다.
+const missing = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).filter((name) =>
+  !fs.existsSync(path.join(root, "node_modules", name, "package.json"))
+);
 if (missing.length) {
   console.error(`이 작업 폴더에 꾸러미가 없습니다(${missing.join(", ")}). 먼저 \`npm ci\`를 실행하세요.`);
   process.exit(1);
